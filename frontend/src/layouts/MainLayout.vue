@@ -105,6 +105,7 @@ const allMenus: MenuItem[] = [
   { path: '/catalog', title: '资产目录', group: '数据资产', anyPerm: ['ast:catalog'] },
   { path: '/domains', title: '数据域', group: '数据资产', anyPerm: ['ast:catalog'] },
   { path: '/indicators', title: '指标中心', group: '数据资产', anyPerm: ['ast:indicator'] },
+  { path: '/datasets', title: '主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
   {
     path: '/organizations',
     title: '组织管理',

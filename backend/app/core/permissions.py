@@ -18,6 +18,7 @@ PERMISSIONS: list[tuple[str, str, str]] = [
     ("ast:datasource", "数据源管理", "数据资产"),
     ("ast:catalog", "资产目录", "数据资产"),
     ("ast:indicator", "指标中心", "数据资产"),
+    ("ast:dataset", "主题数据集", "数据资产"),
     ("ast:lineage", "血缘", "数据资产"),
     ("ast:preview", "数据预览", "数据资产"),
     ("ast:standard", "规范中心", "数据资产"),

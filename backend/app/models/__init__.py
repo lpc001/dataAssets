@@ -2,6 +2,7 @@ from app.models.asset import Asset
 from app.models.asset_column import AssetColumn
 from app.models.brand import Brand
 from app.models.caliber import Caliber
+from app.models.dataset import Dataset, DatasetAsset, DatasetCaliber, DatasetIndicator
 from app.models.governance_rule import GovernanceRule
 from app.models.indicator import Indicator
 from app.models.indicator_dimension import IndicatorDimension
@@ -26,6 +27,10 @@ __all__ = [
     "AssetColumn",
     "Brand",
     "Caliber",
+    "Dataset",
+    "DatasetAsset",
+    "DatasetCaliber",
+    "DatasetIndicator",
     "GovernanceRule",
     "Indicator",
     "IndicatorDimension",

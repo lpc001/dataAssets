@@ -96,6 +96,12 @@ const router = createRouter({
           meta: { title: '新建指标', group: '数据资产', anyPerm: ['ast:indicator'] },
         },
         {
+          path: 'datasets',
+          name: 'datasets',
+          component: () => import('@/views/dataset/DatasetList.vue'),
+          meta: { title: '主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
+        },
+        {
           path: 'indicators/:id',
           name: 'indicator-detail',
           component: () => import('@/views/indicator/IndicatorDetail.vue'),
