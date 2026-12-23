@@ -84,6 +84,21 @@ class OpenPreviewFieldOut(BaseModel):
     dimension_type: str
 
 
+class OpenApiEndpointOut(BaseModel):
+    method: str
+    path: str
+    description: str
+
+
+class OpenApiConfigOut(BaseModel):
+    base_url: str
+    auth_header: str
+    token_configured: bool
+    token: str
+    docs_url: str | None = None
+    endpoints: list[OpenApiEndpointOut] = Field(default_factory=list)
+
+
 class OpenPreviewFieldsOut(BaseModel):
     dataset_code: str
     indicator_code: str

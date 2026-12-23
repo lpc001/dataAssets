@@ -3,7 +3,7 @@
 import secrets
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -16,7 +16,10 @@ from app.models.dataset import Dataset, DatasetAsset, DatasetIndicator, DatasetV
 from app.models.indicator import Indicator
 from app.models.resource_column import ResourceColumn
 from app.models.resource_table import ResourceTable
+from app.models.user import User
 from app.schemas.open_api import (
+    OpenApiConfigOut,
+    OpenApiEndpointOut,
     OpenAssetOut,
     OpenDatasetDetail,
     OpenDatasetOut,
@@ -28,6 +31,7 @@ from app.schemas.open_api import (
     OpenPreviewOut,
 )
 from app.services.indicator_preview import aggregate_preview
+from app.services.permissions import require_perm
 
 
 def require_api_key(
@@ -53,6 +57,45 @@ router = APIRouter(
     tags=["开放接口"],
     dependencies=[Depends(require_api_key)],
 )
+
+admin_router = APIRouter(prefix="/open-api", tags=["开放接口配置"])
+
+
+@admin_router.get("/config", response_model=OpenApiConfigOut)
+def get_open_api_config(
+    request: Request,
+    _user: User = Depends(require_perm("ast:dataset")),
+) -> OpenApiConfigOut:
+    base_url = str(request.base_url).rstrip("/") + "/open-api"
+    docs_url = str(request.base_url).rstrip("/") + "/docs"
+    token = (settings.OPEN_API_TOKEN or "").strip()
+    return OpenApiConfigOut(
+        base_url=base_url,
+        auth_header="X-API-Key",
+        token_configured=bool(token),
+        token=token,
+        docs_url=docs_url,
+        endpoints=[
+            OpenApiEndpointOut(
+                method="GET", path="/datasets", description="已发布数据集列表（可按 domain_code 过滤）"
+            ),
+            OpenApiEndpointOut(
+                method="GET",
+                path="/datasets/{dataset_code}",
+                description="数据集详情、资产、指标、版本号与快照哈希",
+            ),
+            OpenApiEndpointOut(
+                method="GET",
+                path="/datasets/{dataset_code}/indicators/{indicator_code}/fields",
+                description="指标可用的预览字段",
+            ),
+            OpenApiEndpointOut(
+                method="POST",
+                path="/datasets/{dataset_code}/indicators/{indicator_code}/preview",
+                description="按维度预览指标聚合结果",
+            ),
+        ],
+    )
 
 
 def _latest_version(db: Session, dataset_id: int) -> DatasetVersion | None:

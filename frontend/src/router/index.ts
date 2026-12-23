@@ -120,6 +120,12 @@ const router = createRouter({
           meta: { title: '编辑主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
         },
         {
+          path: 'open-api',
+          name: 'open-api',
+          component: () => import('@/views/openApi/OpenApi.vue'),
+          meta: { title: '开放接口', group: '数据资产', anyPerm: ['ast:dataset'] },
+        },
+        {
           path: 'indicators/:id',
           name: 'indicator-detail',
           component: () => import('@/views/indicator/IndicatorDetail.vue'),
