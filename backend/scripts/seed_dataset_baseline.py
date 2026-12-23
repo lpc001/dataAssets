@@ -25,14 +25,22 @@ from app.models.resource_table import ResourceTable
 
 DOMAIN_BY_THEME = {"客户与营销": "mkt", "客户服务": "svc"}
 RATIO_OVERRIDES = {
-    "BM03010": {
-        "table": "dws_mkt_revenue_month",
-        "numerator_column": "water_amount",
-        "denominator_column": "billed_volume",
-        "aggregation": "SUM",
-        "denominator_aggregation": "SUM",
-        "formula": "SUM(water_amount)/SUM(billed_volume)",
-    }
+    "BM03001": {"table": "dwd_mkt_reading_task", "numerator_column": "valid_meter_count", "denominator_column": "plan_meter_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM03008": {"table": "dws_mkt_revenue_month", "numerator_column": "received_amount", "denominator_column": "receivable_amount", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM03010": {"table": "dws_mkt_revenue_month", "numerator_column": "water_amount", "denominator_column": "billed_volume", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM06004": {"table": "dws_svc_service_month", "numerator_column": "on_promise_count", "denominator_column": "request_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM06006": {"table": "dws_svc_service_month", "numerator_column": "finish_count", "denominator_column": "request_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM06007": {"table": "dws_svc_service_month", "numerator_column": "self_service_count", "denominator_column": "request_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM06010": {"table": "dws_svc_service_month", "numerator_column": "complaint_count", "denominator_column": "request_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM07002": {"table": "dws_svc_hotline_day", "numerator_column": "answer_count", "denominator_column": "come_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM07004": {"table": "dws_svc_hotline_day", "numerator_column": "wait_duration_sum", "denominator_column": "come_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "BM07006": {"table": "dws_svc_hotline_day", "numerator_column": "talk_duration_sum", "denominator_column": "answer_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "WO01003": {"table": "dws_svc_work_order_month", "numerator_column": "finish_count", "denominator_column": "work_order_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "WO01009": {"table": "dws_svc_work_order_month", "numerator_column": "on_time_count", "denominator_column": "work_order_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+    "WO01010": {"table": "dws_svc_work_order_month", "numerator_column": "not_on_time_count", "denominator_column": "work_order_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
+}
+PENDING_CODES = {
+    "BM02010", "BM03002", "BM05004", "BM06009", "BM07010", "WO01004", "WO01006", "WO01015"
 }
 CYCLE_MAP = {"月度": "月", "日度": "日", "年度": "年", "季度": "季"}
 SHARED_DIM_TABLES = {
@@ -146,7 +154,15 @@ def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_b
                     denominator_aggregation = ratio["denominator_aggregation"]
                     calc_type = "RATIO"
                     aggregation_value = ratio["aggregation"]
-                    formula_value = ratio["formula"]
+                    formula_value = (
+                        f"{ratio['aggregation']}({ratio['numerator_column']})"
+                        f"/{ratio['denominator_aggregation']}({ratio['denominator_column']})"
+                    )
+        if code in PENDING_CODES:
+            column = None
+            calc_type = "SIMPLE"
+            denominator_column = None
+            denominator_aggregation = None
         obj = db.scalar(select(Indicator).where(Indicator.indicator_code == code))
         if obj is None:
             obj = Indicator(

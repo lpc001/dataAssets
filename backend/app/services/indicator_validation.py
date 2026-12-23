@@ -106,9 +106,6 @@ def validate_indicator(db: Session, indicator: Indicator, enabled: set[str] | No
                 _issue("R05", "公式可解析", "BLOCK", "公式含中文或非法字符，需用字段名与运算符表达")
             )
 
-    if on("R06") and not indicator.caliber_id:
-        issues.append(_issue("R06", "关联口径", "WARN", "未关联口径"))
-
     if on("R07") and indicator.indicator_name:
         dup = db.scalars(
             select(Indicator).where(

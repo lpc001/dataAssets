@@ -67,7 +67,7 @@ def test_create_and_publish_indicator(client, db_session):
     assert len(created["indicator_code"]) == 7 and created["indicator_code"][:2].isalpha()
     assert created["status"] == "DRAFT"
     assert created["source_path"]["table_name"] == "dim_bank"
-    assert [i["rule_code"] for i in created["issues"]] == ["R06"]
+    assert created["issues"] == []
 
     published = client.post(f"/api/v1/indicators/{created['id']}/publish")
     assert published.status_code == 200
