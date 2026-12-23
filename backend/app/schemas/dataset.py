@@ -19,20 +19,10 @@ class DatasetIndicatorOut(BaseModel):
     indicator_id: int
     indicator_code: str
     indicator_name: str
+    indicator_def: str | None = None
+    formula: str | None = None
     theme: str | None = None
     unit: str | None = None
-    status: str | None = None
-    caliber_id: int | None = None
-
-
-class DatasetCaliberOut(BaseModel):
-    id: int
-    caliber_id: int
-    caliber_code: str
-    caliber_name: str
-    value_type: str | None = None
-    apply_layer: str | None = None
-    caliber_kind: str | None = None
     status: str | None = None
 
 
@@ -53,25 +43,12 @@ class DatasetOptionIndicator(BaseModel):
     domain_code: str | None = None
     unit: str | None = None
     status: str | None = None
-    caliber_id: int | None = None
     source_type: str | None = None
-    caliber_code: str | None = None
-    caliber_name: str | None = None
-
-
-class DatasetOptionCaliber(BaseModel):
-    id: int
-    caliber_code: str
-    caliber_name: str
-    caliber_kind: str | None = None
-    apply_layer: str | None = None
-    status: str | None = None
 
 
 class DatasetFormOptions(BaseModel):
     assets: list[DatasetOptionAsset] = Field(default_factory=list)
     indicators: list[DatasetOptionIndicator] = Field(default_factory=list)
-    calibers: list[DatasetOptionCaliber] = Field(default_factory=list)
 
 
 class DatasetOut(BaseModel):
@@ -92,7 +69,6 @@ class DatasetOut(BaseModel):
     owner_name: str | None = None
     asset_count: int = 0
     indicator_count: int = 0
-    caliber_count: int = 0
     latest_version_no: int | None = None
     latest_version_label: str | None = None
     created_at: datetime | None = None
@@ -114,7 +90,6 @@ class DatasetVersionOut(BaseModel):
 class DatasetDetail(DatasetOut):
     assets: list[DatasetAssetOut] = Field(default_factory=list)
     indicators: list[DatasetIndicatorOut] = Field(default_factory=list)
-    calibers: list[DatasetCaliberOut] = Field(default_factory=list)
     versions: list[DatasetVersionOut] = Field(default_factory=list)
 
 
@@ -192,7 +167,6 @@ class DatasetCreate(BaseModel):
     owner_name: str | None = Field(default=None, max_length=64)
     asset_ids: list[int] = Field(default_factory=list)
     indicator_ids: list[int] = Field(default_factory=list)
-    caliber_ids: list[int] = Field(default_factory=list)
 
 
 class DatasetUpdate(BaseModel):
@@ -212,4 +186,3 @@ class DatasetUpdate(BaseModel):
     owner_name: str | None = Field(default=None, max_length=64)
     asset_ids: list[int] | None = None
     indicator_ids: list[int] | None = None
-    caliber_ids: list[int] | None = None

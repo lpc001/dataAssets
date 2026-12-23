@@ -19,8 +19,8 @@
           <div class="panel-title">指标信息</div>
           <el-form :model="form" label-width="100px">
             <el-form-item label="名称"><el-input v-model="form.indicator_name" /></el-form-item>
-            <el-form-item label="定义"><el-input v-model="form.indicator_def" type="textarea" :rows="2" /></el-form-item>
-            <el-form-item label="公式"><el-input v-model="form.formula" /></el-form-item>
+            <el-form-item label="定义 / 统计口径"><el-input v-model="form.indicator_def" type="textarea" :rows="2" /></el-form-item>
+            <el-form-item label="计算公式"><el-input v-model="form.formula" /></el-form-item>
             <el-form-item label="单位">
               <el-select v-model="form.unit" style="width: 160px">
                 <el-option v-for="u in UNITS" :key="u" :label="u" :value="u" />

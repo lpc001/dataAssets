@@ -18,7 +18,6 @@ export interface Dataset {
   owner_name: string | null
   asset_count: number
   indicator_count: number
-  caliber_count: number
   latest_version_no: number | null
   latest_version_label: string | null
   created_at: string | null
@@ -41,20 +40,10 @@ export interface DatasetIndicator {
   indicator_id: number
   indicator_code: string
   indicator_name: string
+  indicator_def: string | null
+  formula: string | null
   theme: string | null
   unit: string | null
-  status: string | null
-  caliber_id: number | null
-}
-
-export interface DatasetCaliber {
-  id: number
-  caliber_id: number
-  caliber_code: string
-  caliber_name: string
-  value_type: string | null
-  apply_layer: string | null
-  caliber_kind: string | null
   status: string | null
 }
 
@@ -73,7 +62,6 @@ export interface DatasetVersion {
 export interface DatasetDetail extends Dataset {
   assets: DatasetAsset[]
   indicators: DatasetIndicator[]
-  calibers: DatasetCaliber[]
   versions: DatasetVersion[]
 }
 
@@ -145,25 +133,12 @@ export interface DatasetOptionIndicator {
   domain_code: string | null
   unit: string | null
   status: string | null
-  caliber_id: number | null
   source_type: string | null
-  caliber_code: string | null
-  caliber_name: string | null
-}
-
-export interface DatasetOptionCaliber {
-  id: number
-  caliber_code: string
-  caliber_name: string
-  caliber_kind: string | null
-  apply_layer: string | null
-  status: string | null
 }
 
 export interface DatasetFormOptions {
   assets: DatasetOptionAsset[]
   indicators: DatasetOptionIndicator[]
-  calibers: DatasetOptionCaliber[]
 }
 
 export interface DatasetPayload {
@@ -183,7 +158,6 @@ export interface DatasetPayload {
   owner_name?: string | null
   asset_ids?: number[]
   indicator_ids?: number[]
-  caliber_ids?: number[]
 }
 
 export function listDatasets(params: Record<string, unknown> = {}) {

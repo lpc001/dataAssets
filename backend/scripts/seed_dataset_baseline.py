@@ -19,8 +19,7 @@ from app.core.config import settings
 from app.core.database import Base, engine
 from app.models.asset import Asset
 from app.models.asset_column import AssetColumn
-from app.models.caliber import Caliber
-from app.models.dataset import Dataset, DatasetAsset, DatasetCaliber, DatasetIndicator
+from app.models.dataset import Dataset, DatasetAsset, DatasetIndicator
 from app.models.indicator import Indicator
 from app.models.resource_table import ResourceTable
 
@@ -40,20 +39,6 @@ SHARED_DIM_TABLES = {
     "dim_region",
     "dim_resi_tariff",
 }
-MKT_DATASET_CALIBERS = [
-    "CAL_ARREARS",
-    "CAL_AVG_PRICE",
-    "CAL_BILL_AMT",
-    "CAL_CUST_CNT",
-    "CAL_METER_CNT",
-    "CAL_READ_RATE",
-    "CAL_RECEIVABLE",
-    "CAL_RECEIVED",
-    "CAL_RECOVERY",
-    "CAL_SOLD_VOL",
-]
-
-
 def _water_dw_url():
     override = os.getenv("WATER_DW_URL")
     if override:
@@ -62,14 +47,6 @@ def _water_dw_url():
     if not url.drivername.startswith("postgresql"):
         raise RuntimeError("当前 DATABASE_URL 不是 PostgreSQL，请设置 WATER_DW_URL 后再运行")
     return url.set(database="water_dw")
-
-
-def _caliber_kind(code: str, name: str, definition: str | None) -> str:
-    if code.startswith("ENUM_"):
-        return "ENUM"
-    if code in {"CAL_SVC_PROMISE_RESPONSE", "CAL_SVC_WO_SLA"} or "时限" in name or "时限" in (definition or ""):
-        return "SLA"
-    return "INDICATOR"
 
 
 def _infer_aggregation(formula: str | None, unit: str | None, indicator_type: str | None) -> str:
@@ -130,38 +107,7 @@ def _resolve_source_column(source_field: str | None, formula: str | None, assets
     return None, None
 
 
-def _upsert_calibers(db: Session, rows: list[dict]) -> dict[str, Caliber]:
-    now = datetime.now()
-    result: dict[str, Caliber] = {}
-    for row in rows:
-        code = row["caliber_code"]
-        obj = db.scalar(select(Caliber).where(Caliber.caliber_code == code))
-        kind = _caliber_kind(code, row.get("caliber_name") or "", row.get("caliber_def"))
-        if obj is None:
-            obj = Caliber(
-                caliber_code=code,
-                caliber_name=row.get("caliber_name") or code,
-                status="DRAFT",
-                source_type="IMPORT",
-                owner_name="水务加",
-                created_at=now,
-                updated_at=now,
-            )
-            db.add(obj)
-        obj.caliber_name = row.get("caliber_name") or code
-        obj.caliber_def = row.get("caliber_def")
-        obj.formula = row.get("formula")
-        obj.source_fields = row.get("source_fields")
-        obj.value_type = "可配置" if kind == "SLA" else "标准"
-        obj.apply_layer = row.get("apply_layer")
-        obj.caliber_kind = kind
-        obj.updated_at = now
-        db.flush()
-        result[code] = obj
-    return result
-
-
-def _upsert_indicators(db: Session, rows: list[dict], calibers: dict[str, Caliber], assets_by_table, columns_by_asset) -> list[Indicator]:
+def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_by_asset) -> list[Indicator]:
     now = datetime.now()
     result: list[Indicator] = []
     for row in rows:
@@ -197,14 +143,13 @@ def _upsert_indicators(db: Session, rows: list[dict], calibers: dict[str, Calibe
         obj.cycle = CYCLE_MAP.get(row.get("cycle") or "", (row.get("cycle") or "").replace("度", "") or None)
         obj.aggregation = _infer_aggregation(row.get("formula"), row.get("unit"), row.get("indicator_type"))
         obj.source_asset_column_id = column.id if column is not None else None
-        obj.caliber_id = calibers.get(row.get("caliber_code")).id if row.get("caliber_code") in calibers else None
         obj.updated_at = now
         db.flush()
         result.append(obj)
     return result
 
 
-def _upsert_dataset(db: Session, data: dict, asset_ids: list[int], indicator_ids: list[int], caliber_ids: list[int]) -> Dataset:
+def _upsert_dataset(db: Session, data: dict, asset_ids: list[int], indicator_ids: list[int]) -> Dataset:
     now = datetime.now()
     ds = db.scalar(select(Dataset).where(Dataset.dataset_code == data["dataset_code"]))
     if ds is None:
@@ -217,13 +162,10 @@ def _upsert_dataset(db: Session, data: dict, asset_ids: list[int], indicator_ids
 
     db.execute(delete(DatasetAsset).where(DatasetAsset.dataset_id == ds.id))
     db.execute(delete(DatasetIndicator).where(DatasetIndicator.dataset_id == ds.id))
-    db.execute(delete(DatasetCaliber).where(DatasetCaliber.dataset_id == ds.id))
     for idx, asset_id in enumerate(asset_ids):
         db.add(DatasetAsset(dataset_id=ds.id, asset_id=asset_id, sort=idx))
     for idx, indicator_id in enumerate(indicator_ids):
         db.add(DatasetIndicator(dataset_id=ds.id, indicator_id=indicator_id, sort=idx))
-    for idx, caliber_id in enumerate(caliber_ids):
-        db.add(DatasetCaliber(dataset_id=ds.id, caliber_id=caliber_id, sort=idx))
     db.flush()
     return ds
 
@@ -232,7 +174,6 @@ def main() -> None:
     Base.metadata.create_all(bind=engine)
     dw_engine = create_engine(_water_dw_url(), pool_pre_ping=True)
     with dw_engine.connect() as conn:
-        caliber_rows = [dict(r._mapping) for r in conn.execute(text("select * from cdm.dim_caliber_dict order by caliber_code")).all()]
         indicator_rows = [dict(r._mapping) for r in conn.execute(text("select * from cdm.dim_indicator order by indicator_code")).all()]
 
     with Session(engine) as db:
@@ -247,8 +188,7 @@ def main() -> None:
         for col in db.scalars(select(AssetColumn).order_by(AssetColumn.asset_id, AssetColumn.ordinal)).all():
             columns_by_asset.setdefault(col.asset_id, []).append(col)
 
-        calibers = _upsert_calibers(db, caliber_rows)
-        indicators = _upsert_indicators(db, indicator_rows, calibers, asset_by_table, columns_by_asset)
+        indicators = _upsert_indicators(db, indicator_rows, asset_by_table, columns_by_asset)
         db.commit()
 
         # 数据集一：营销计收回款
@@ -258,7 +198,6 @@ def main() -> None:
         ]
         mkt_asset_ids = [a.id for a in mkt_assets]
         mkt_indicator_ids = [i.id for i in indicators if i.domain_code == "mkt"]
-        mkt_caliber_ids = [calibers[c].id for c in MKT_DATASET_CALIBERS if c in calibers]
         ds1 = _upsert_dataset(
             db,
             {
@@ -278,7 +217,6 @@ def main() -> None:
             },
             mkt_asset_ids,
             mkt_indicator_ids,
-            mkt_caliber_ids,
         )
 
         svc_assets = [
@@ -287,8 +225,6 @@ def main() -> None:
         ]
         svc_asset_ids = [a.id for a in svc_assets]
         svc_indicator_ids = [i.id for i in indicators if i.domain_code == "svc"]
-        svc_calibers = {c: v for c, v in calibers.items() if c.startswith("CAL_SVC_") or c.startswith("ENUM_SVC_")}
-        svc_caliber_ids = [c.id for c in svc_calibers.values()]
         ds2 = _upsert_dataset(
             db,
             {
@@ -308,15 +244,13 @@ def main() -> None:
             },
             svc_asset_ids,
             svc_indicator_ids,
-            svc_caliber_ids,
         )
         db.commit()
 
         print("导入完成")
-        print(f"口径：{len(calibers)} 条")
         print(f"指标：{len(indicators)} 项（客户与营销 {len(mkt_indicator_ids)}，客户服务 {len(svc_indicator_ids)}）")
-        print(f"{ds1.dataset_code} {ds1.dataset_name}: 资产 {len(mkt_asset_ids)}，指标 {len(mkt_indicator_ids)}，口径 {len(mkt_caliber_ids)}")
-        print(f"{ds2.dataset_code} {ds2.dataset_name}: 资产 {len(svc_asset_ids)}，指标 {len(svc_indicator_ids)}，口径 {len(svc_caliber_ids)}")
+        print(f"{ds1.dataset_code} {ds1.dataset_name}: 资产 {len(mkt_asset_ids)}，指标 {len(mkt_indicator_ids)}")
+        print(f"{ds2.dataset_code} {ds2.dataset_name}: 资产 {len(svc_asset_ids)}，指标 {len(svc_indicator_ids)}")
     dw_engine.dispose()
 
 

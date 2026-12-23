@@ -4,7 +4,6 @@ from datetime import datetime
 
 from app.models.asset import Asset
 from app.models.asset_column import AssetColumn
-from app.models.caliber import Caliber
 from app.models.indicator import Indicator
 from app.models.resource_column import ResourceColumn
 from app.models.resource_table import ResourceTable
@@ -48,19 +47,20 @@ def _seed_members(db):
     indicator = Indicator(
         indicator_code="BM90001",
         indicator_name="水费回收率",
+        indicator_def="实收水费/应收水费",
+        formula="SUM(received_amount)/SUM(receivable_amount)",
         domain_code="mkt",
         aggregation="AVG",
         status="DRAFT",
         source_asset_column_id=asset_column.id,
     )
-    caliber = Caliber(caliber_code="CAL_TEST_RECOVERY", caliber_name="水费回收率")
-    db.add_all([indicator, caliber])
+    db.add(indicator)
     db.commit()
-    return asset, indicator, caliber
+    return asset, indicator
 
 
 def test_dataset_create_detail_patch_publish(client, db_session):
-    asset, indicator, caliber = _seed_members(db_session)
+    asset, indicator = _seed_members(db_session)
     payload = {
         "dataset_code": "DS-TEST-001",
         "dataset_name": "测试主题数据集",
@@ -68,7 +68,6 @@ def test_dataset_create_detail_patch_publish(client, db_session):
         "business_theme": "测试主题",
         "asset_ids": [asset.id],
         "indicator_ids": [indicator.id],
-        "caliber_ids": [caliber.id],
     }
     resp = client.post("/api/v1/datasets", json=payload)
     assert resp.status_code == 201, resp.text
@@ -76,10 +75,10 @@ def test_dataset_create_detail_patch_publish(client, db_session):
     assert created["dataset_code"] == "DS-TEST-001"
     assert created["asset_count"] == 1
     assert created["indicator_count"] == 1
-    assert created["caliber_count"] == 1
     assert created["assets"][0]["table_name"] == "dws_mkt_revenue_month"
     assert created["indicators"][0]["indicator_code"] == "BM90001"
-    assert created["calibers"][0]["caliber_code"] == "CAL_TEST_RECOVERY"
+    assert created["indicators"][0]["formula"] == "SUM(received_amount)/SUM(receivable_amount)"
+    assert "calibers" not in created
 
     listing = client.get("/api/v1/datasets", params={"keyword": "测试"}).json()
     assert len(listing) == 1 and listing[0]["id"] == created["id"]
@@ -103,13 +102,13 @@ def test_dataset_create_detail_patch_publish(client, db_session):
 
 
 def test_dataset_form_options_auto_code_update_and_delete(client, db_session):
-    asset, indicator, caliber = _seed_members(db_session)
+    asset, indicator = _seed_members(db_session)
     options = client.get("/api/v1/datasets/form-options")
     assert options.status_code == 200
     body = options.json()
     assert any(a["id"] == asset.id for a in body["assets"])
     assert any(i["id"] == indicator.id for i in body["indicators"])
-    assert any(c["id"] == caliber.id for c in body["calibers"])
+    assert "calibers" not in body
 
     first = client.post(
         "/api/v1/datasets",
@@ -118,7 +117,6 @@ def test_dataset_form_options_auto_code_update_and_delete(client, db_session):
             "domain_code": "mkt",
             "asset_ids": [asset.id],
             "indicator_ids": [indicator.id],
-            "caliber_ids": [caliber.id],
         },
     )
     assert first.status_code == 201, first.text
@@ -134,7 +132,8 @@ def test_dataset_form_options_auto_code_update_and_delete(client, db_session):
     assert second_body["dataset_code"] == "DS-MKT-002"
 
     kept_code = client.patch(
-        f"/api/v1/datasets/{first_body['id']}", json={"dataset_code": "", "dataset_name": "自动编码测试一（改）"}
+        f"/api/v1/datasets/{first_body['id']}",
+        json={"dataset_code": "", "dataset_name": "自动编码测试一（改）"},
     )
     assert kept_code.status_code == 200
     assert kept_code.json()["dataset_code"] == "DS-MKT-001"
@@ -147,7 +146,7 @@ def test_dataset_form_options_auto_code_update_and_delete(client, db_session):
 
 
 def test_publish_creates_version_and_edit_returns_to_draft(client, db_session):
-    asset, indicator, caliber = _seed_members(db_session)
+    asset, indicator = _seed_members(db_session)
     created = client.post(
         "/api/v1/datasets",
         json={
@@ -156,7 +155,6 @@ def test_publish_creates_version_and_edit_returns_to_draft(client, db_session):
             "version": "V0.1",
             "asset_ids": [asset.id],
             "indicator_ids": [indicator.id],
-            "caliber_ids": [caliber.id],
         },
     ).json()
     check = client.get(f"/api/v1/datasets/{created['id']}/publish-check").json()
@@ -187,7 +185,7 @@ def test_publish_creates_version_and_edit_returns_to_draft(client, db_session):
 
 
 def test_publish_check_blocks_empty_dataset_and_preview_fields(client, db_session):
-    asset, indicator, caliber = _seed_members(db_session)
+    asset, indicator = _seed_members(db_session)
     empty = client.post(
         "/api/v1/datasets",
         json={"dataset_name": "空数据集", "domain_code": "mkt"},
@@ -205,7 +203,6 @@ def test_publish_check_blocks_empty_dataset_and_preview_fields(client, db_sessio
             "domain_code": "mkt",
             "asset_ids": [asset.id],
             "indicator_ids": [indicator.id],
-            "caliber_ids": [caliber.id],
         },
     ).json()
     fields = client.get(
@@ -218,7 +215,7 @@ def test_publish_check_blocks_empty_dataset_and_preview_fields(client, db_sessio
 
 
 def test_dataset_duplicate_code_and_invalid_member(client, db_session):
-    asset, _, _ = _seed_members(db_session)
+    asset, _ = _seed_members(db_session)
     payload = {"dataset_code": "DS-TEST-002", "dataset_name": "重复测试", "asset_ids": [asset.id]}
     assert client.post("/api/v1/datasets", json=payload).status_code == 201
     dup = client.post("/api/v1/datasets", json=payload)

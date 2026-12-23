@@ -5,7 +5,7 @@
         <el-button link type="primary" @click="goBack">← 返回主题数据集</el-button>
         <div class="page-title">{{ isEdit ? '编辑主题数据集' : '新建主题数据集' }}</div>
         <div class="page-sub">
-          维护数据集基本信息、模型资产、指标与口径；草稿保存后可再发布，发布时会生成版本快照。
+          维护数据集基本信息、模型资产和指标；草稿保存后可再发布，发布时会生成版本快照。
         </div>
       </div>
       <div class="page-actions">
@@ -112,7 +112,7 @@
               <el-button size="small" :disabled="!form.domain_code" @click="addDomainBaselineIndicators">
                 加入本域基线指标
               </el-button>
-              <span class="tip">仅加入标准模型基线导入的指标；演示/自建指标可按需在下方手动勾选。</span>
+              <span class="tip">仅加入标准模型基线导入的指标；指标的定义、统计口径和公式在指标中心维护。</span>
             </div>
             <MultiPicker
               v-model="form.indicator_ids"
@@ -123,23 +123,6 @@
           </div>
         </el-tab-pane>
 
-        <el-tab-pane :label="`口径（${form.caliber_ids.length}）`" name="calibers">
-          <div class="form-card">
-            <div class="picker-actions">
-              <el-button size="small" :disabled="!form.indicator_ids.length" @click="addCalibersFromIndicators">
-                补入已选指标口径
-              </el-button>
-              <el-button size="small" @click="addAllCalibers">加入全部口径</el-button>
-              <span class="tip">按指标关联口径自动带入，避免手工重复查找；不适用口径可自行取消勾选。</span>
-            </div>
-            <MultiPicker
-              v-model="form.caliber_ids"
-              :items="caliberItems"
-              search-placeholder="搜索口径编码 / 名称 / 类别"
-              empty-text="没有可选口径"
-            />
-          </div>
-        </el-tab-pane>
       </el-tabs>
     </el-form>
   </div>
@@ -160,7 +143,6 @@ import {
   type DatasetPayload,
   type DatasetOptionAsset,
   type DatasetOptionIndicator,
-  type DatasetOptionCaliber,
 } from '@/api/dataset'
 import MultiPicker from '@/components/MultiPicker.vue'
 
@@ -180,7 +162,6 @@ interface DatasetFormState {
   owner_name: string
   asset_ids: number[]
   indicator_ids: number[]
-  caliber_ids: number[]
 }
 
 const route = useRoute()
@@ -194,7 +175,7 @@ const currentStatus = ref('DRAFT')
 const tab = ref('basic')
 const formRef = ref<FormInstance>()
 const domains = ref<Domain[]>([])
-const options = ref<DatasetFormOptions>({ assets: [], indicators: [], calibers: [] })
+const options = ref<DatasetFormOptions>({ assets: [], indicators: [] })
 
 const form = reactive<DatasetFormState>({
   dataset_code: '',
@@ -212,7 +193,6 @@ const form = reactive<DatasetFormState>({
   owner_name: '水务加',
   asset_ids: [],
   indicator_ids: [],
-  caliber_ids: [],
 })
 
 const rules: FormRules = {
@@ -222,13 +202,6 @@ const rules: FormRules = {
 function domainName(code: string | null | undefined) {
   if (!code) return '跨域 / 公共'
   return domains.value.find((d) => d.domain_code === code)?.domain_name || code
-}
-
-function caliberKindLabel(kind: string | null | undefined) {
-  if (kind === 'ENUM') return '枚举口径'
-  if (kind === 'SLA') return '时限 / SLA 口径'
-  if (kind === 'INDICATOR') return '指标口径'
-  return '其他口径'
 }
 
 const assetItems = computed(() =>
@@ -253,25 +226,10 @@ const indicatorItems = computed(() =>
     return {
       id: indicator.id,
       label: indicator.indicator_name,
-      sublabel: [
-        indicator.indicator_code,
-        indicator.unit,
-        indicator.caliber_name ? `口径：${indicator.caliber_name}` : '未关联口径',
-      ]
-        .filter(Boolean)
-        .join(' · '),
+      sublabel: [indicator.indicator_code, indicator.unit].filter(Boolean).join(' · '),
       groupLabel: indicator.source_type === 'IMPORT' ? group : `${group}（演示/自建）`,
     }
   }),
-)
-
-const caliberItems = computed(() =>
-  options.value.calibers.map((caliber: DatasetOptionCaliber) => ({
-    id: caliber.id,
-    label: caliber.caliber_name,
-    sublabel: [caliber.caliber_code, caliber.apply_layer].filter(Boolean).join(' · '),
-    groupLabel: caliberKindLabel(caliber.caliber_kind),
-  })),
 )
 
 function addIds(current: number[], ids: number[]) {
@@ -307,21 +265,6 @@ function addDomainBaselineIndicators() {
   )
 }
 
-function addCalibersFromIndicators() {
-  const selected = new Set(form.indicator_ids)
-  const ids = options.value.indicators
-    .filter((indicator) => selected.has(indicator.id) && indicator.caliber_id)
-    .map((indicator) => indicator.caliber_id as number)
-  form.caliber_ids = addIds(form.caliber_ids, ids)
-}
-
-function addAllCalibers() {
-  form.caliber_ids = addIds(
-    form.caliber_ids,
-    options.value.calibers.map((caliber) => caliber.id),
-  )
-}
-
 function goBack() {
   router.push('/datasets')
 }
@@ -348,7 +291,6 @@ async function onSave() {
     owner_name: form.owner_name.trim() || null,
     asset_ids: form.asset_ids,
     indicator_ids: form.indicator_ids,
-    caliber_ids: form.caliber_ids,
   }
   const code = form.dataset_code.trim()
   if (code) payload.dataset_code = code
@@ -391,7 +333,6 @@ onMounted(async () => {
       form.owner_name = detail.owner_name || ''
       form.asset_ids = detail.assets.map((a) => a.asset_id)
       form.indicator_ids = detail.indicators.map((i) => i.indicator_id)
-      form.caliber_ids = detail.calibers.map((c) => c.caliber_id)
       currentStatus.value = detail.status
     }
   } finally {

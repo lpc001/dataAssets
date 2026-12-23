@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.asset import Asset
 from app.models.asset_column import AssetColumn
-from app.models.caliber import Caliber
 from app.models.datasource import DataSource
 from app.models.dataset import Dataset, DatasetAsset, DatasetCaliber, DatasetIndicator, DatasetVersion
 from app.models.indicator import Indicator
@@ -18,14 +17,12 @@ from app.models.resource_table import ResourceTable
 from app.models.user import User
 from app.schemas.dataset import (
     DatasetAssetOut,
-    DatasetCaliberOut,
     DatasetCheckIssue,
     DatasetCreate,
     DatasetDetail,
     DatasetFormOptions,
     DatasetIndicatorOut,
     DatasetOptionAsset,
-    DatasetOptionCaliber,
     DatasetOptionIndicator,
     DatasetOut,
     DatasetPreviewDimensionIn,
@@ -54,15 +51,12 @@ def _dedupe(ids: list[int]) -> list[int]:
     return list(dict.fromkeys(ids))
 
 
-def _counts(db: Session, dataset_id: int) -> tuple[int, int, int]:
+def _counts(db: Session, dataset_id: int) -> tuple[int, int]:
     assets = db.scalar(select(func.count()).select_from(DatasetAsset).where(DatasetAsset.dataset_id == dataset_id)) or 0
     indicators = db.scalar(
         select(func.count()).select_from(DatasetIndicator).where(DatasetIndicator.dataset_id == dataset_id)
     ) or 0
-    calibers = db.scalar(
-        select(func.count()).select_from(DatasetCaliber).where(DatasetCaliber.dataset_id == dataset_id)
-    ) or 0
-    return int(assets), int(indicators), int(calibers)
+    return int(assets), int(indicators)
 
 
 def _next_dataset_code(db: Session, domain_code: str | None) -> str:
@@ -82,7 +76,7 @@ def _latest_version(db: Session, dataset_id: int) -> DatasetVersion | None:
 
 
 def _to_out(db: Session, ds: Dataset) -> DatasetOut:
-    a, i, c = _counts(db, ds.id)
+    a, i = _counts(db, ds.id)
     latest = _latest_version(db, ds.id)
     return DatasetOut(
         id=ds.id,
@@ -102,7 +96,6 @@ def _to_out(db: Session, ds: Dataset) -> DatasetOut:
         owner_name=ds.owner_name,
         asset_count=a,
         indicator_count=i,
-        caliber_count=c,
         latest_version_no=latest.version_no if latest else None,
         latest_version_label=latest.version_label if latest else None,
         created_at=ds.created_at,
@@ -146,34 +139,13 @@ def _indicator_rows(db: Session, dataset_id: int) -> list[DatasetIndicatorOut]:
             indicator_id=indicator.id,
             indicator_code=indicator.indicator_code,
             indicator_name=indicator.indicator_name,
+            indicator_def=indicator.indicator_def,
+            formula=indicator.formula,
             theme=indicator.theme,
             unit=indicator.unit,
             status=indicator.status,
-            caliber_id=indicator.caliber_id,
         )
         for link, indicator in rows
-    ]
-
-
-def _caliber_rows(db: Session, dataset_id: int) -> list[DatasetCaliberOut]:
-    rows = db.execute(
-        select(DatasetCaliber, Caliber)
-        .join(Caliber, Caliber.id == DatasetCaliber.caliber_id)
-        .where(DatasetCaliber.dataset_id == dataset_id)
-        .order_by(DatasetCaliber.sort, DatasetCaliber.id)
-    ).all()
-    return [
-        DatasetCaliberOut(
-            id=link.id,
-            caliber_id=caliber.id,
-            caliber_code=caliber.caliber_code,
-            caliber_name=caliber.caliber_name,
-            value_type=caliber.value_type,
-            apply_layer=caliber.apply_layer,
-            caliber_kind=caliber.caliber_kind,
-            status=caliber.status,
-        )
-        for link, caliber in rows
     ]
 
 
@@ -205,7 +177,6 @@ def _detail(db: Session, ds: Dataset) -> DatasetDetail:
         **base.model_dump(),
         assets=_asset_rows(db, ds.id),
         indicators=_indicator_rows(db, ds.id),
-        calibers=_caliber_rows(db, ds.id),
         versions=_version_rows(db, ds.id),
     )
 
@@ -219,7 +190,6 @@ def _publish_issues(db: Session, ds: Dataset) -> list[DatasetCheckIssue]:
     issues: list[DatasetCheckIssue] = []
     assets = _asset_rows(db, ds.id)
     indicators = _indicator_rows(db, ds.id)
-    calibers = _caliber_rows(db, ds.id)
     if not (ds.dataset_name or "").strip():
         issues.append(DatasetCheckIssue(rule_code="D01", severity="BLOCK", message="数据集名称不能为空"))
     if not assets:
@@ -236,61 +206,33 @@ def _publish_issues(db: Session, ds: Dataset) -> list[DatasetCheckIssue]:
         names = "、".join(i.indicator_code for i in retired_indicators[:3])
         suffix = "等" if len(retired_indicators) > 3 else ""
         issues.append(DatasetCheckIssue(rule_code="D05", severity="BLOCK", message=f"指标已废止：{names}{suffix}"))
-    retired_calibers = [c for c in calibers if c.status == "RETIRED"]
-    if retired_calibers:
-        names = "、".join(c.caliber_code for c in retired_calibers[:3])
-        suffix = "等" if len(retired_calibers) > 3 else ""
-        issues.append(DatasetCheckIssue(rule_code="D06", severity="BLOCK", message=f"口径已废止：{names}{suffix}"))
-    if not calibers:
-        issues.append(DatasetCheckIssue(rule_code="D07", severity="WARN", message="尚未关联口径"))
-    missing_calibers = [i for i in indicators if not i.caliber_id]
-    if missing_calibers:
-        names = "、".join(i.indicator_code for i in missing_calibers[:5])
-        suffix = "等" if len(missing_calibers) > 5 else ""
+    missing_formula = [i for i in indicators if not (i.formula or "").strip()]
+    if missing_formula:
+        names = "、".join(i.indicator_code for i in missing_formula[:5])
+        suffix = "等" if len(missing_formula) > 5 else ""
         issues.append(
-            DatasetCheckIssue(rule_code="D08", severity="WARN", message=f"{len(missing_calibers)} 项指标未关联口径：{names}{suffix}")
+            DatasetCheckIssue(rule_code="D06", severity="WARN", message=f"{len(missing_formula)} 项指标未填写计算公式：{names}{suffix}")
         )
-    indicator_caliber_ids = {i.caliber_id for i in indicators if i.caliber_id}
-    dataset_caliber_ids = {c.caliber_id for c in calibers}
-    indicator_calibers_not_in_dataset = [i for i in indicators if i.caliber_id and i.caliber_id not in dataset_caliber_ids]
-    if indicator_calibers_not_in_dataset:
-        names = "、".join(i.indicator_code for i in indicator_calibers_not_in_dataset[:5])
-        suffix = "等" if len(indicator_calibers_not_in_dataset) > 5 else ""
+    missing_def = [i for i in indicators if not (i.indicator_def or "").strip()]
+    if missing_def:
+        names = "、".join(i.indicator_code for i in missing_def[:5])
+        suffix = "等" if len(missing_def) > 5 else ""
         issues.append(
-            DatasetCheckIssue(
-                rule_code="D13",
-                severity="WARN",
-                message=f"{len(indicator_calibers_not_in_dataset)} 项指标引用的口径尚未加入数据集：{names}{suffix}",
-            )
-        )
-    unused_calibers = [c for c in calibers if c.caliber_id not in indicator_caliber_ids]
-    if unused_calibers:
-        names = "、".join(c.caliber_code for c in unused_calibers[:5])
-        suffix = "等" if len(unused_calibers) > 5 else ""
-        issues.append(
-            DatasetCheckIssue(
-                rule_code="D14",
-                severity="WARN",
-                message=f"{len(unused_calibers)} 条数据集口径未被指标引用：{names}{suffix}",
-            )
+            DatasetCheckIssue(rule_code="D07", severity="WARN", message=f"{len(missing_def)} 项指标未填写定义/统计口径：{names}{suffix}")
         )
     draft_indicators = [i for i in indicators if i.status == "DRAFT"]
     if draft_indicators:
-        issues.append(DatasetCheckIssue(rule_code="D09", severity="WARN", message=f"{len(draft_indicators)} 项指标仍为草稿状态"))
-    draft_calibers = [c for c in calibers if c.status == "DRAFT"]
-    if draft_calibers:
-        issues.append(DatasetCheckIssue(rule_code="D10", severity="WARN", message=f"{len(draft_calibers)} 条口径仍为草稿状态"))
+        issues.append(DatasetCheckIssue(rule_code="D08", severity="WARN", message=f"{len(draft_indicators)} 项指标仍为草稿状态"))
     if not (ds.quality_status or "").strip():
-        issues.append(DatasetCheckIssue(rule_code="D11", severity="WARN", message="尚未填写质量状态"))
+        issues.append(DatasetCheckIssue(rule_code="D09", severity="WARN", message="尚未填写质量状态"))
     if not (ds.quality_evidence or "").strip():
-        issues.append(DatasetCheckIssue(rule_code="D12", severity="WARN", message="尚未填写质量规则与验证证据"))
+        issues.append(DatasetCheckIssue(rule_code="D10", severity="WARN", message="尚未填写质量规则与验证证据"))
     return issues
 
 
 def _snapshot_payload(db: Session, ds: Dataset) -> tuple[str, str]:
     assets = [a.model_dump() for a in _asset_rows(db, ds.id)]
     indicators = [i.model_dump() for i in _indicator_rows(db, ds.id)]
-    calibers = [c.model_dump() for c in _caliber_rows(db, ds.id)]
     payload = {
         "dataset": {
             "dataset_code": ds.dataset_code,
@@ -311,7 +253,6 @@ def _snapshot_payload(db: Session, ds: Dataset) -> tuple[str, str]:
         },
         "assets": assets,
         "indicators": indicators,
-        "calibers": calibers,
     }
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
     return raw, hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -376,13 +317,6 @@ def _replace_indicators(db: Session, dataset_id: int, ids: list[int]) -> None:
         db.add(DatasetIndicator(dataset_id=dataset_id, indicator_id=indicator_id, sort=idx))
 
 
-def _replace_calibers(db: Session, dataset_id: int, ids: list[int]) -> None:
-    ids = _validate_ids(db, Caliber, ids, "口径")
-    db.execute(delete(DatasetCaliber).where(DatasetCaliber.dataset_id == dataset_id))
-    for idx, caliber_id in enumerate(ids):
-        db.add(DatasetCaliber(dataset_id=dataset_id, caliber_id=caliber_id, sort=idx))
-
-
 @router.get("", response_model=list[DatasetOut])
 def list_datasets(
     domain_code: str | None = Query(None),
@@ -419,7 +353,7 @@ def create_dataset(
     _check_status(payload.status)
     if payload.status != "DRAFT":
         raise HTTPException(status_code=400, detail="新建数据集请使用草稿状态，发布请调用发布接口")
-    data = payload.model_dump(exclude={"asset_ids", "indicator_ids", "caliber_ids"})
+    data = payload.model_dump(exclude={"asset_ids", "indicator_ids"})
     code = (data.get("dataset_code") or "").strip()
     if not code:
         code = _next_dataset_code(db, data.get("domain_code"))
@@ -432,7 +366,6 @@ def create_dataset(
     db.flush()
     _replace_assets(db, ds.id, payload.asset_ids)
     _replace_indicators(db, ds.id, payload.indicator_ids)
-    _replace_calibers(db, ds.id, payload.caliber_ids)
     db.commit()
     db.refresh(ds)
     return _detail(db, ds)
@@ -452,10 +385,6 @@ def dataset_form_options(
     indicators = db.scalars(
         select(Indicator).where(Indicator.status != "RETIRED").order_by(Indicator.indicator_code)
     ).all()
-    calibers = db.scalars(
-        select(Caliber).where(Caliber.status != "RETIRED").order_by(Caliber.caliber_code)
-    ).all()
-    caliber_by_id = {c.id: c for c in calibers}
     return DatasetFormOptions(
         assets=[
             DatasetOptionAsset(
@@ -477,23 +406,9 @@ def dataset_form_options(
                 domain_code=indicator.domain_code,
                 unit=indicator.unit,
                 status=indicator.status,
-                caliber_id=indicator.caliber_id,
                 source_type=indicator.source_type,
-                caliber_code=caliber_by_id[indicator.caliber_id].caliber_code if indicator.caliber_id in caliber_by_id else None,
-                caliber_name=caliber_by_id[indicator.caliber_id].caliber_name if indicator.caliber_id in caliber_by_id else None,
             )
             for indicator in indicators
-        ],
-        calibers=[
-            DatasetOptionCaliber(
-                id=caliber.id,
-                caliber_code=caliber.caliber_code,
-                caliber_name=caliber.caliber_name,
-                caliber_kind=caliber.caliber_kind,
-                apply_layer=caliber.apply_layer,
-                status=caliber.status,
-            )
-            for caliber in calibers
         ],
     )
 
@@ -635,7 +550,6 @@ def update_dataset(
     data = payload.model_dump(exclude_unset=True)
     asset_ids = data.pop("asset_ids", None)
     indicator_ids = data.pop("indicator_ids", None)
-    caliber_ids = data.pop("caliber_ids", None)
     if "status" in data:
         raise HTTPException(status_code=400, detail="数据集状态请通过发布/废止接口变更")
     if "dataset_code" in data:
@@ -648,7 +562,7 @@ def update_dataset(
                 select(Dataset.id).where(Dataset.dataset_code == code, Dataset.id != ds.id)
             ):
                 raise HTTPException(status_code=409, detail="数据集编码已存在")
-    content_changed = bool(data) or asset_ids is not None or indicator_ids is not None or caliber_ids is not None
+    content_changed = bool(data) or asset_ids is not None or indicator_ids is not None
     for key, value in data.items():
         setattr(ds, key, value)
     ds.updated_at = datetime.now()
@@ -658,8 +572,6 @@ def update_dataset(
         _replace_assets(db, ds.id, asset_ids)
     if indicator_ids is not None:
         _replace_indicators(db, ds.id, indicator_ids)
-    if caliber_ids is not None:
-        _replace_calibers(db, ds.id, caliber_ids)
     db.commit()
     db.refresh(ds)
     return _detail(db, ds)

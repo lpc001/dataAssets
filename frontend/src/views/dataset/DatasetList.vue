@@ -4,7 +4,7 @@
       <div>
         <div class="page-title">主题数据集</div>
         <div class="page-sub">
-          围绕业务主题组织标准模型资产、指标口径与质量证据，作为标准模型到驾驶舱应用的中间层
+          围绕业务主题组织标准模型资产、指标与质量证据，作为标准模型到驾驶舱应用的中间层
         </div>
       </div>
       <div class="page-actions">
@@ -29,9 +29,9 @@
         <span class="summary-hint">项次</span>
       </div>
       <div class="summary-card">
-        <span class="summary-label">口径引用</span>
-        <strong>{{ caliberRefs }}</strong>
-        <span class="summary-hint">条次</span>
+        <span class="summary-label">资产引用</span>
+        <strong>{{ assetRefs }}</strong>
+        <span class="summary-hint">项次</span>
       </div>
     </div>
 
@@ -73,13 +73,11 @@
         <el-table-column label="数据域" width="110">
           <template #default="{ row }">{{ domainName(row.domain_code) }}</template>
         </el-table-column>
-        <el-table-column label="引用构成" width="190">
+        <el-table-column label="引用构成" width="140">
           <template #default="{ row }">
             <span class="ref-count">资产 {{ row.asset_count }}</span>
             <span class="dot">·</span>
             <span class="ref-count">指标 {{ row.indicator_count }}</span>
-            <span class="dot">·</span>
-            <span class="ref-count">口径 {{ row.caliber_count }}</span>
           </template>
         </el-table-column>
         <el-table-column label="质量状态" width="130">
@@ -163,83 +161,29 @@
                 </el-table-column>
               </el-table>
             </el-tab-pane>
-            <el-tab-pane :label="`指标与口径（${detail.indicators.length}/${detail.calibers.length}）`" name="indicators">
-              <div class="relation-summary">
-                <span>指标 <b>{{ detail.indicators.length }}</b></span>
-                <span class="ok">已关联口径 <b>{{ linkedIndicatorCount }}</b></span>
-                <span v-if="unlinkedIndicators.length" class="warn">
-                  未关联口径 <b>{{ unlinkedIndicators.length }}</b>
-                </span>
-                <span v-if="unincludedIndicators.length" class="warn">
-                  口径未纳入 <b>{{ unincludedIndicators.length }}</b>
-                </span>
-                <span>口径 <b>{{ detail.calibers.length }}</b></span>
-                <span class="ok">被指标引用 <b>{{ usedCaliberCount }}</b></span>
-                <span v-if="unusedCalibers.length" class="warn">
-                  未被引用 <b>{{ unusedCalibers.length }}</b>
-                </span>
-              </div>
-
-              <div class="section-label">指标 → 关联口径</div>
-              <el-table :data="detail.indicators" size="small" max-height="260">
+            <el-tab-pane :label="`指标（${detail.indicators.length}）`" name="indicators">
+              <el-table :data="detail.indicators" size="small" max-height="360">
                 <el-table-column label="指标编码" width="105">
                   <template #default="{ row }"><span class="mono">{{ row.indicator_code }}</span></template>
                 </el-table-column>
-                <el-table-column prop="indicator_name" label="指标名称" min-width="145" />
-                <el-table-column label="关联口径" min-width="195">
+                <el-table-column prop="indicator_name" label="指标名称" min-width="130" />
+                <el-table-column label="定义 / 统计口径" min-width="180">
                   <template #default="{ row }">
-                    <template v-if="row.caliber_id && caliberById.get(row.caliber_id)">
-                      <el-tag size="small" effect="plain">{{ caliberById.get(row.caliber_id)?.caliber_name }}</el-tag>
-                      <span class="caliber-code">{{ caliberById.get(row.caliber_id)?.caliber_code }}</span>
-                    </template>
-                    <el-tag v-else-if="row.caliber_id" size="small" type="warning" effect="plain">
-                      口径未纳入数据集
-                    </el-tag>
-                    <el-tag v-else size="small" type="info" effect="plain">未关联口径</el-tag>
+                    <span class="indicator-text">{{ row.indicator_def || '—' }}</span>
                   </template>
                 </el-table-column>
+                <el-table-column label="计算公式" min-width="190">
+                  <template #default="{ row }">
+                    <span class="mono formula-text">{{ row.formula || '—' }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="unit" label="单位" width="65" />
                 <el-table-column label="状态" width="80">
                   <template #default="{ row }">
                     <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
                   </template>
                 </el-table-column>
               </el-table>
-
-              <div class="section-label">口径 → 引用指标</div>
-              <el-table :data="detail.calibers" size="small" max-height="240" empty-text="暂无口径">
-                <el-table-column label="口径编码" width="165">
-                  <template #default="{ row }"><span class="mono">{{ row.caliber_code }}</span></template>
-                </el-table-column>
-                <el-table-column prop="caliber_name" label="口径名称" min-width="145" />
-                <el-table-column label="类别" width="85">
-                  <template #default="{ row }">{{ caliberKindLabel(row.caliber_kind) }}</template>
-                </el-table-column>
-                <el-table-column label="引用指标" min-width="220">
-                  <template #default="{ row }">
-                    <div v-if="indicatorsForCaliber(row.caliber_id).length" class="use-tags">
-                      <el-tag
-                        v-for="item in indicatorsForCaliber(row.caliber_id)"
-                        :key="item.indicator_id"
-                        size="small"
-                        type="info"
-                        effect="plain"
-                      >
-                        {{ item.indicator_code }} {{ item.indicator_name }}
-                      </el-tag>
-                    </div>
-                    <span v-else class="muted">未被数据集内指标引用</span>
-                  </template>
-                </el-table-column>
-              </el-table>
-
-              <div v-if="unlinkedIndicators.length || unusedCalibers.length" class="relation-note">
-                <div v-if="unlinkedIndicators.length">
-                  未关联口径的指标：{{ unlinkedIndicators.map((i) => i.indicator_code).join('、') }}
-                </div>
-                <div v-if="unusedCalibers.length">
-                  未被指标引用的口径：{{ unusedCalibers.map((c) => c.caliber_code).join('、') }}
-                </div>
-              </div>
             </el-tab-pane>
             <el-tab-pane label="数据预览" name="preview">
               <div v-loading="previewFieldsLoading" class="preview-pane">
@@ -413,55 +357,13 @@ const STATUS_LABELS: Record<string, string> = {
 const publishedCount = computed(() => rows.value.filter((r) => r.status === 'PUBLISHED').length)
 const draftCount = computed(() => rows.value.filter((r) => r.status === 'DRAFT').length)
 const indicatorRefs = computed(() => rows.value.reduce((sum, r) => sum + (r.indicator_count || 0), 0))
-const caliberRefs = computed(() => rows.value.reduce((sum, r) => sum + (r.caliber_count || 0), 0))
+const assetRefs = computed(() => rows.value.reduce((sum, r) => sum + (r.asset_count || 0), 0))
 const previewCategoryFields = computed(() =>
   (previewMeta.value?.fields ?? []).filter((f) => f.dimension_type !== 'TIME'),
 )
 const previewTimeFields = computed(() =>
   (previewMeta.value?.fields ?? []).filter((f) => f.dimension_type === 'TIME'),
 )
-const caliberById = computed(
-  () => new Map((detail.value?.calibers ?? []).map((caliber) => [caliber.caliber_id, caliber])),
-)
-const linkedIndicatorCount = computed(
-  () =>
-    (detail.value?.indicators ?? []).filter(
-      (indicator) => indicator.caliber_id && caliberById.value.has(indicator.caliber_id),
-    ).length,
-)
-const unlinkedIndicators = computed(
-  () => (detail.value?.indicators ?? []).filter((indicator) => !indicator.caliber_id),
-)
-const unincludedIndicators = computed(
-  () =>
-    (detail.value?.indicators ?? []).filter(
-      (indicator) => indicator.caliber_id && !caliberById.value.has(indicator.caliber_id),
-    ),
-)
-const usedCaliberCount = computed(
-  () =>
-    (detail.value?.calibers ?? []).filter((caliber) =>
-      (detail.value?.indicators ?? []).some((indicator) => indicator.caliber_id === caliber.caliber_id),
-    ).length,
-)
-const unusedCalibers = computed(
-  () =>
-    (detail.value?.calibers ?? []).filter(
-      (caliber) =>
-        !(detail.value?.indicators ?? []).some((indicator) => indicator.caliber_id === caliber.caliber_id),
-    ),
-)
-
-function indicatorsForCaliber(caliberId: number) {
-  return (detail.value?.indicators ?? []).filter((indicator) => indicator.caliber_id === caliberId)
-}
-
-function caliberKindLabel(kind: string | null) {
-  if (kind === 'ENUM') return '枚举'
-  if (kind === 'SLA') return '时限/SLA'
-  if (kind === 'INDICATOR') return '指标'
-  return kind || '—'
-}
 
 function statusLabel(status: string | null) {
   return STATUS_LABELS[status || ''] || status || '—'
@@ -616,7 +518,7 @@ function goEdit(row: Dataset | DatasetDetail) {
 async function confirmDelete(row: Dataset | DatasetDetail) {
   try {
     await ElMessageBox.confirm(
-      `确定删除主题数据集「${row.dataset_name}」吗？删除后将同时移除它与模型资产、指标、口径的关联，且不可恢复。`,
+      `确定删除主题数据集「${row.dataset_name}」吗？删除后将同时移除它与模型资产、指标的关联，且不可恢复。`,
       '删除确认',
       {
         type: 'warning',
