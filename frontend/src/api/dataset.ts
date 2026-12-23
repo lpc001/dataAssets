@@ -19,6 +19,8 @@ export interface Dataset {
   asset_count: number
   indicator_count: number
   caliber_count: number
+  latest_version_no: number | null
+  latest_version_label: string | null
   created_at: string | null
   updated_at: string | null
 }
@@ -56,10 +58,74 @@ export interface DatasetCaliber {
   status: string | null
 }
 
+export interface DatasetVersion {
+  id: number
+  dataset_id: number
+  version_no: number
+  version_label: string
+  status: string
+  snapshot_hash: string
+  created_by: string | null
+  created_at: string | null
+  comment: string | null
+}
+
 export interface DatasetDetail extends Dataset {
   assets: DatasetAsset[]
   indicators: DatasetIndicator[]
   calibers: DatasetCaliber[]
+  versions: DatasetVersion[]
+}
+
+export interface DatasetCheckIssue {
+  rule_code: string
+  severity: 'BLOCK' | 'WARN' | string
+  message: string
+}
+
+export interface DatasetPublishCheck {
+  dataset_id: number
+  dataset_code: string
+  dataset_name: string
+  can_publish: boolean
+  blocking_count: number
+  warning_count: number
+  issues: DatasetCheckIssue[]
+}
+
+export interface DatasetPreviewDimension {
+  asset_column_id: number
+  time_grain?: string | null
+}
+
+export interface DatasetPreviewField {
+  id: number
+  column_name: string
+  business_name: string | null
+  data_type: string | null
+  dimension_type: 'TIME' | 'CATEGORY' | string
+}
+
+export interface DatasetPreviewFields {
+  indicator_id: number
+  indicator_code: string
+  indicator_name: string
+  unit: string | null
+  aggregation: string
+  source_asset_id: number
+  source_table: string
+  source_column: string
+  fields: DatasetPreviewField[]
+}
+
+export interface DatasetPreview {
+  indicator_id: number
+  indicator_code: string
+  indicator_name: string
+  unit: string | null
+  hint: string
+  columns: string[]
+  rows: (string | number | boolean | null)[][]
 }
 
 export interface DatasetOptionAsset {
@@ -128,6 +194,23 @@ export function getDataset(id: number) {
 
 export function getDatasetFormOptions(): Promise<DatasetFormOptions> {
   return http.get('/datasets/form-options').then((r) => r.data)
+}
+
+export function getDatasetPublishCheck(id: number): Promise<DatasetPublishCheck> {
+  return http.get(`/datasets/${id}/publish-check`).then((r) => r.data)
+}
+
+export function getDatasetPreviewFields(id: number, indicatorId: number): Promise<DatasetPreviewFields> {
+  return http
+    .get(`/datasets/${id}/preview-fields`, { params: { indicator_id: indicatorId } })
+    .then((r) => r.data)
+}
+
+export function previewDataset(
+  id: number,
+  payload: { indicator_id: number; dimensions: DatasetPreviewDimension[]; limit?: number },
+): Promise<DatasetPreview> {
+  return http.post(`/datasets/${id}/preview`, payload).then((r) => r.data)
 }
 
 export function createDataset(payload: DatasetPayload): Promise<DatasetDetail> {

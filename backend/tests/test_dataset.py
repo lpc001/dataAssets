@@ -146,6 +146,77 @@ def test_dataset_form_options_auto_code_update_and_delete(client, db_session):
     assert [d["id"] for d in listing] == [first_body["id"]]
 
 
+def test_publish_creates_version_and_edit_returns_to_draft(client, db_session):
+    asset, indicator, caliber = _seed_members(db_session)
+    created = client.post(
+        "/api/v1/datasets",
+        json={
+            "dataset_name": "版本快照测试",
+            "domain_code": "mkt",
+            "version": "V0.1",
+            "asset_ids": [asset.id],
+            "indicator_ids": [indicator.id],
+            "caliber_ids": [caliber.id],
+        },
+    ).json()
+    check = client.get(f"/api/v1/datasets/{created['id']}/publish-check").json()
+    assert check["can_publish"] is True
+    assert all(i["severity"] != "BLOCK" for i in check["issues"])
+
+    published = client.post(f"/api/v1/datasets/{created['id']}/publish")
+    assert published.status_code == 200, published.text
+    body = published.json()
+    assert body["status"] == "PUBLISHED"
+    assert len(body["versions"]) == 1
+    assert body["versions"][0]["version_no"] == 1
+    assert body["latest_version_no"] == 1
+    assert len(body["versions"][0]["snapshot_hash"]) == 64
+
+    edited = client.patch(
+        f"/api/v1/datasets/{created['id']}",
+        json={"business_goal": "发布后修改应回到草稿"},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["status"] == "DRAFT"
+    assert len(edited.json()["versions"]) == 1
+
+    republished = client.post(f"/api/v1/datasets/{created['id']}/publish").json()
+    assert republished["status"] == "PUBLISHED"
+    assert len(republished["versions"]) == 2
+    assert republished["latest_version_no"] == 2
+
+
+def test_publish_check_blocks_empty_dataset_and_preview_fields(client, db_session):
+    asset, indicator, caliber = _seed_members(db_session)
+    empty = client.post(
+        "/api/v1/datasets",
+        json={"dataset_name": "空数据集", "domain_code": "mkt"},
+    ).json()
+    check = client.get(f"/api/v1/datasets/{empty['id']}/publish-check").json()
+    assert check["can_publish"] is False
+    assert check["blocking_count"] >= 2
+    blocked = client.post(f"/api/v1/datasets/{empty['id']}/publish")
+    assert blocked.status_code == 409
+
+    dataset = client.post(
+        "/api/v1/datasets",
+        json={
+            "dataset_name": "预览字段测试",
+            "domain_code": "mkt",
+            "asset_ids": [asset.id],
+            "indicator_ids": [indicator.id],
+            "caliber_ids": [caliber.id],
+        },
+    ).json()
+    fields = client.get(
+        f"/api/v1/datasets/{dataset['id']}/preview-fields", params={"indicator_id": indicator.id}
+    )
+    assert fields.status_code == 200, fields.text
+    body = fields.json()
+    assert body["indicator_code"] == "BM90001"
+    assert any(f["column_name"] == "recovery_rate" for f in body["fields"])
+
+
 def test_dataset_duplicate_code_and_invalid_member(client, db_session):
     asset, _, _ = _seed_members(db_session)
     payload = {"dataset_code": "DS-TEST-002", "dataset_name": "重复测试", "asset_ids": [asset.id]}

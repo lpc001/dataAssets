@@ -110,6 +110,9 @@
             <span class="mono">{{ detail.dataset_code }}</span>
             <el-tag size="small" effect="plain">{{ domainName(detail.domain_code) }}</el-tag>
             <el-tag size="small" effect="plain">{{ detail.version }}</el-tag>
+            <el-tag v-if="detail.latest_version_no" size="small" type="info" effect="plain">
+              最近快照 #{{ detail.latest_version_no }}
+            </el-tag>
             <el-tag size="small" :type="statusType(detail.status)">{{ statusLabel(detail.status) }}</el-tag>
             <div class="detail-actions">
               <el-button size="small" @click="goEdit(detail)">编辑</el-button>
@@ -145,7 +148,7 @@
             <div>{{ detail.quality_evidence }}</div>
           </div>
 
-          <el-tabs v-model="tab" class="detail-tabs">
+          <el-tabs v-model="tab" class="detail-tabs" @tab-change="onTabChange">
             <el-tab-pane :label="`模型资产（${detail.assets.length}）`" name="assets">
               <el-table :data="detail.assets" size="small" max-height="360">
                 <el-table-column label="资产编码" width="105">
@@ -186,6 +189,110 @@
                 <el-table-column prop="value_type" label="取值类型" width="90" />
               </el-table>
             </el-tab-pane>
+            <el-tab-pane label="数据预览" name="preview">
+              <div v-loading="previewFieldsLoading" class="preview-pane">
+                <div v-if="!detail.indicators.length" class="muted">数据集尚未关联指标，无法预览。</div>
+                <template v-else>
+                  <div class="preview-toolbar">
+                    <el-select
+                      v-model="previewIndicatorId"
+                      filterable
+                      placeholder="选择数据集内指标"
+                      style="width: 300px"
+                      @change="onPreviewIndicatorChange"
+                    >
+                      <el-option
+                        v-for="i in detail.indicators"
+                        :key="i.indicator_id"
+                        :label="`${i.indicator_name}（${i.indicator_code}）`"
+                        :value="i.indicator_id"
+                      />
+                    </el-select>
+                    <span v-if="previewMeta" class="preview-meta">
+                      {{ previewMeta.source_table }}.{{ previewMeta.source_column }} · {{ previewMeta.aggregation }}
+                    </span>
+                    <el-button
+                      type="primary"
+                      :loading="previewLoading"
+                      :disabled="!previewIndicatorId || !previewMeta"
+                      @click="runPreview"
+                    >
+                      预览数据
+                    </el-button>
+                  </div>
+                  <div v-if="previewMeta" class="preview-controls">
+                    <el-select
+                      v-model="previewCategoryIds"
+                      multiple
+                      collapse-tags
+                      collapse-tags-tooltip
+                      filterable
+                      clearable
+                      placeholder="分类维度（可选）"
+                      style="width: 320px"
+                    >
+                      <el-option
+                        v-for="f in previewCategoryFields"
+                        :key="f.id"
+                        :label="fieldLabel(f)"
+                        :value="f.id"
+                      />
+                    </el-select>
+                    <el-select
+                      v-model="previewTimeColumnId"
+                      clearable
+                      placeholder="时间维度（可选）"
+                      style="width: 240px"
+                    >
+                      <el-option
+                        v-for="f in previewTimeFields"
+                        :key="f.id"
+                        :label="fieldLabel(f)"
+                        :value="f.id"
+                      />
+                    </el-select>
+                    <el-select v-if="previewTimeColumnId" v-model="previewTimeGrain" style="width: 110px">
+                      <el-option label="按年" value="YEAR" />
+                      <el-option label="按季" value="QUARTER" />
+                      <el-option label="按月" value="MONTH" />
+                      <el-option label="按日" value="DAY" />
+                    </el-select>
+                    <span class="preview-hint">按指标来源表字段分组</span>
+                  </div>
+                  <div v-if="previewResult" class="preview-result">
+                    <div class="preview-hint">{{ previewResult.hint }} · 最多 20 行</div>
+                    <el-table :data="previewRows" size="small" max-height="320">
+                      <el-table-column
+                        v-for="col in previewResult.columns"
+                        :key="col"
+                        :prop="col"
+                        :label="col"
+                        min-width="120"
+                      />
+                    </el-table>
+                    <div v-if="!previewRows.length" class="preview-empty">暂无数据</div>
+                  </div>
+                </template>
+              </div>
+            </el-tab-pane>
+            <el-tab-pane :label="`版本记录（${detail.versions.length}）`" name="versions">
+              <el-table :data="detail.versions" size="small" max-height="360" empty-text="暂无发布版本">
+                <el-table-column label="版本号" width="80">
+                  <template #default="{ row }">#{{ row.version_no }}</template>
+                </el-table-column>
+                <el-table-column prop="version_label" label="版本标识" width="90" />
+                <el-table-column label="发布时间" width="165">
+                  <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
+                </el-table-column>
+                <el-table-column prop="created_by" label="发布人" width="110" />
+                <el-table-column label="快照哈希" min-width="175">
+                  <template #default="{ row }">
+                    <span class="mono">{{ row.snapshot_hash.slice(0, 16) }}…</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="comment" label="说明" min-width="140" />
+              </el-table>
+            </el-tab-pane>
           </el-tabs>
         </template>
       </div>
@@ -201,12 +308,19 @@ import { listDomains, type Domain } from '@/api/catalog'
 import {
   deleteDataset,
   getDataset,
+  getDatasetPreviewFields,
+  getDatasetPublishCheck,
   listDatasets,
+  previewDataset,
   publishDataset,
   retireDataset,
   type Dataset,
   type DatasetAsset,
   type DatasetDetail,
+  type DatasetPreview,
+  type DatasetPreviewDimension,
+  type DatasetPreviewField,
+  type DatasetPreviewFields,
 } from '@/api/dataset'
 
 const router = useRouter()
@@ -217,6 +331,16 @@ const drawer = ref(false)
 const detailLoading = ref(false)
 const detail = ref<DatasetDetail | null>(null)
 const tab = ref('assets')
+
+const previewIndicatorId = ref<number | null>(null)
+const previewMeta = ref<DatasetPreviewFields | null>(null)
+const previewResult = ref<DatasetPreview | null>(null)
+const previewRows = ref<Record<string, unknown>[]>([])
+const previewCategoryIds = ref<number[]>([])
+const previewTimeColumnId = ref<number | null>(null)
+const previewTimeGrain = ref('MONTH')
+const previewFieldsLoading = ref(false)
+const previewLoading = ref(false)
 
 const filters = reactive({
   domain_code: '',
@@ -235,6 +359,12 @@ const publishedCount = computed(() => rows.value.filter((r) => r.status === 'PUB
 const draftCount = computed(() => rows.value.filter((r) => r.status === 'DRAFT').length)
 const indicatorRefs = computed(() => rows.value.reduce((sum, r) => sum + (r.indicator_count || 0), 0))
 const caliberRefs = computed(() => rows.value.reduce((sum, r) => sum + (r.caliber_count || 0), 0))
+const previewCategoryFields = computed(() =>
+  (previewMeta.value?.fields ?? []).filter((f) => f.dimension_type !== 'TIME'),
+)
+const previewTimeFields = computed(() =>
+  (previewMeta.value?.fields ?? []).filter((f) => f.dimension_type === 'TIME'),
+)
 
 function statusLabel(status: string | null) {
   return STATUS_LABELS[status || ''] || status || '—'
@@ -269,14 +399,96 @@ async function reload() {
   }
 }
 
+function resetPreview() {
+  previewIndicatorId.value = null
+  previewMeta.value = null
+  previewResult.value = null
+  previewRows.value = []
+  previewCategoryIds.value = []
+  previewTimeColumnId.value = null
+  previewTimeGrain.value = 'MONTH'
+}
+
+function fieldLabel(field: DatasetPreviewField) {
+  return field.business_name ? `${field.business_name}（${field.column_name}）` : field.column_name
+}
+
+function fmtTime(value: string | null | undefined) {
+  return value ? value.replace('T', ' ').slice(0, 19) : '—'
+}
+
 async function openDetail(row: Dataset) {
   drawer.value = true
   tab.value = 'assets'
+  resetPreview()
   detailLoading.value = true
   try {
     detail.value = await getDataset(row.id)
   } finally {
     detailLoading.value = false
+  }
+}
+
+async function onTabChange(name: string | number) {
+  if (name !== 'preview' || !detail.value || previewIndicatorId.value || !detail.value.indicators.length) return
+  previewIndicatorId.value = detail.value.indicators[0].indicator_id
+  await loadPreviewFields(previewIndicatorId.value)
+}
+
+async function loadPreviewFields(indicatorId: number) {
+  if (!detail.value) return
+  previewFieldsLoading.value = true
+  previewMeta.value = null
+  previewResult.value = null
+  previewRows.value = []
+  previewCategoryIds.value = []
+  previewTimeColumnId.value = null
+  try {
+    const meta = await getDatasetPreviewFields(detail.value.id, indicatorId)
+    previewMeta.value = meta
+    const timeFields = meta.fields.filter((f) => f.dimension_type === 'TIME')
+    if (timeFields.length) {
+      const preferred = timeFields.find((f) => f.column_name === 'ds') || timeFields[0]
+      previewTimeColumnId.value = preferred.id
+      previewTimeGrain.value = 'MONTH'
+    }
+  } finally {
+    previewFieldsLoading.value = false
+  }
+}
+
+async function onPreviewIndicatorChange(indicatorId: number) {
+  previewIndicatorId.value = indicatorId
+  await loadPreviewFields(indicatorId)
+}
+
+async function runPreview() {
+  if (!detail.value || !previewIndicatorId.value) return
+  previewLoading.value = true
+  try {
+    const dimensions: DatasetPreviewDimension[] = previewCategoryIds.value.map((id) => ({ asset_column_id: id }))
+    if (previewTimeColumnId.value) {
+      dimensions.push({ asset_column_id: previewTimeColumnId.value, time_grain: previewTimeGrain.value })
+    }
+    const result = await previewDataset(detail.value.id, {
+      indicator_id: previewIndicatorId.value,
+      dimensions,
+      limit: 20,
+    })
+    previewResult.value = result
+    const rows: Record<string, unknown>[] = []
+    for (const row of result.rows) {
+      const obj: Record<string, unknown> = {}
+      result.columns.forEach((col, index) => {
+        obj[col] = row[index]
+      })
+      rows.push(obj)
+    }
+    previewRows.value = rows
+  } catch {
+    // 错误提示由 http 拦截器统一展示
+  } finally {
+    previewLoading.value = false
   }
 }
 
@@ -313,9 +525,31 @@ async function confirmDelete(row: Dataset | DatasetDetail) {
 }
 
 async function onPublish(row: Dataset | DatasetDetail) {
+  let check
+  try {
+    check = await getDatasetPublishCheck(row.id)
+  } catch {
+    return
+  }
+  if (!check.can_publish) {
+    const blocks = check.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.message)
+    ElMessage.error(`发布校验未通过：${blocks.join('；')}`)
+    return
+  }
+  const warnings = check.issues.filter((i) => i.severity === 'WARN').map((i) => i.message)
+  const warningText = warnings.length ? `\n\n以下警告不影响发布，请确认：\n${warnings.join('；')}` : ''
+  try {
+    await ElMessageBox.confirm(
+      `将发布「${row.dataset_name}」并生成版本快照。${warningText}`,
+      '发布确认',
+      { type: warnings.length ? 'warning' : 'info', confirmButtonText: '确认发布', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
   try {
     const updated = await publishDataset(row.id)
-    ElMessage.success('已发布')
+    ElMessage.success(`已发布（版本 #${updated.latest_version_no ?? ''}）`)
     if (detail.value?.id === row.id) detail.value = updated
     await reload()
   } catch {
@@ -449,6 +683,39 @@ onMounted(async () => {
 }
 .detail-tabs {
   margin-top: 4px;
+}
+.preview-pane {
+  min-height: 260px;
+}
+.preview-toolbar,
+.preview-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.preview-toolbar {
+  margin-bottom: 10px;
+}
+.preview-controls {
+  margin-bottom: 12px;
+}
+.preview-meta {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-family: Consolas, 'Courier New', monospace;
+}
+.preview-hint {
+  color: var(--color-text-tertiary, #8a95a8);
+  font-size: 12px;
+}
+.preview-result {
+  margin-top: 12px;
+}
+.preview-empty {
+  text-align: center;
+  color: var(--color-text-tertiary, #8a95a8);
+  padding: 18px 0;
 }
 @media (max-width: 1100px) {
   .summary-row {

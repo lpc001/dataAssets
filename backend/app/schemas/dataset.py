@@ -91,14 +91,86 @@ class DatasetOut(BaseModel):
     asset_count: int = 0
     indicator_count: int = 0
     caliber_count: int = 0
+    latest_version_no: int | None = None
+    latest_version_label: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+class DatasetVersionOut(BaseModel):
+    id: int
+    dataset_id: int
+    version_no: int
+    version_label: str
+    status: str
+    snapshot_hash: str
+    created_by: str | None = None
+    created_at: datetime | None = None
+    comment: str | None = None
 
 
 class DatasetDetail(DatasetOut):
     assets: list[DatasetAssetOut] = Field(default_factory=list)
     indicators: list[DatasetIndicatorOut] = Field(default_factory=list)
     calibers: list[DatasetCaliberOut] = Field(default_factory=list)
+    versions: list[DatasetVersionOut] = Field(default_factory=list)
+
+
+class DatasetCheckIssue(BaseModel):
+    rule_code: str
+    severity: str
+    message: str
+
+
+class DatasetPublishCheckOut(BaseModel):
+    dataset_id: int
+    dataset_code: str
+    dataset_name: str
+    can_publish: bool
+    blocking_count: int
+    warning_count: int
+    issues: list[DatasetCheckIssue] = Field(default_factory=list)
+
+
+class DatasetPreviewDimensionIn(BaseModel):
+    asset_column_id: int
+    time_grain: str | None = None
+
+
+class DatasetPreviewIn(BaseModel):
+    indicator_id: int
+    dimensions: list[DatasetPreviewDimensionIn] = Field(default_factory=list)
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class DatasetPreviewFieldOut(BaseModel):
+    id: int
+    column_name: str
+    business_name: str | None = None
+    data_type: str | None = None
+    dimension_type: str
+
+
+class DatasetPreviewFieldsOut(BaseModel):
+    indicator_id: int
+    indicator_code: str
+    indicator_name: str
+    unit: str | None = None
+    aggregation: str
+    source_asset_id: int
+    source_table: str
+    source_column: str
+    fields: list[DatasetPreviewFieldOut] = Field(default_factory=list)
+
+
+class DatasetPreviewOut(BaseModel):
+    indicator_id: int
+    indicator_code: str
+    indicator_name: str
+    unit: str | None = None
+    hint: str
+    columns: list[str]
+    rows: list[list]
 
 
 class DatasetCreate(BaseModel):

@@ -4,7 +4,9 @@
       <div>
         <el-button link type="primary" @click="goBack">← 返回主题数据集</el-button>
         <div class="page-title">{{ isEdit ? '编辑主题数据集' : '新建主题数据集' }}</div>
-        <div class="page-sub">维护数据集基本信息、模型资产、指标与口径；草稿保存后可再发布。</div>
+        <div class="page-sub">
+          维护数据集基本信息、模型资产、指标与口径；草稿保存后可再发布，发布时会生成版本快照。
+        </div>
       </div>
       <div class="page-actions">
         <el-button @click="goBack">取消</el-button>
@@ -12,6 +14,14 @@
       </div>
     </div>
 
+    <el-alert
+      v-if="isEdit && currentStatus === 'PUBLISHED'"
+      class="publish-note"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="当前数据集已发布；保存修改后会回到草稿状态，需要重新发布生成新版本快照，原发布版本仍会保留。"
+    />
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
       <el-tabs v-model="tab" class="form-tabs">
         <el-tab-pane label="基本信息" name="basic">
@@ -180,6 +190,7 @@ const isEdit = computed(() => datasetId.value !== null)
 
 const loading = ref(false)
 const saving = ref(false)
+const currentStatus = ref('DRAFT')
 const tab = ref('basic')
 const formRef = ref<FormInstance>()
 const domains = ref<Domain[]>([])
@@ -375,6 +386,7 @@ onMounted(async () => {
       form.asset_ids = detail.assets.map((a) => a.asset_id)
       form.indicator_ids = detail.indicators.map((i) => i.indicator_id)
       form.caliber_ids = detail.calibers.map((c) => c.caliber_id)
+      currentStatus.value = detail.status
     }
   } finally {
     loading.value = false
@@ -383,6 +395,9 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.publish-note {
+  margin-bottom: 12px;
+}
 .form-tabs :deep(.el-tabs__header) {
   margin-bottom: 12px;
 }
