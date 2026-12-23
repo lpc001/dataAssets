@@ -455,10 +455,15 @@ def update_indicator(
     changes: dict = {}
     dimensions = data.pop("dimensions", None)
     joins = data.pop("joins", None)
-    if dimensions is not None:
+    source_column_id = data.get("source_asset_column_id", row.source_asset_column_id)
+    if "source_asset_column_id" in data and data["source_asset_column_id"] is not None:
+        source_column = db.get(AssetColumn, data["source_asset_column_id"])
+        if source_column is None:
+            raise HTTPException(status_code=400, detail="来源字段不存在")
+    if dimensions is not None or joins is not None:
         from sqlalchemy import delete as sql_delete
 
-        source = db.get(AssetColumn, row.source_asset_column_id) if row.source_asset_column_id else None
+        source = db.get(AssetColumn, source_column_id) if source_column_id else None
         main_asset_id = source.asset_id if source else None
         if joins is not None:
             allowed = {main_asset_id} | {j["asset_id"] for j in joins}
@@ -493,8 +498,16 @@ def update_indicator(
     if joins is not None:
         from sqlalchemy import delete as sql_delete
 
+        source = db.get(AssetColumn, source_column_id) if source_column_id else None
+        main_asset_id = source.asset_id if source else None
         db.execute(sql_delete(IndicatorJoin).where(IndicatorJoin.indicator_id == row.id))
         for index, join in enumerate(joins):
+            left = db.get(AssetColumn, join["left_asset_column_id"])
+            right = db.get(AssetColumn, join["right_asset_column_id"])
+            if left is None or left.asset_id != main_asset_id:
+                raise HTTPException(status_code=400, detail="主表关联字段不属于主资产")
+            if right is None or right.asset_id != join["asset_id"]:
+                raise HTTPException(status_code=400, detail="关联表关联字段不属于关联资产")
             db.add(
                 IndicatorJoin(
                     indicator_id=row.id,

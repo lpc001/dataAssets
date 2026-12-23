@@ -1,12 +1,21 @@
 <template>
-  <div>
+  <div v-loading="loading">
     <div class="page-header">
       <div>
         <el-button link type="primary" @click="$router.push('/indicators')">← 返回指标中心</el-button>
-        <div class="page-title">新建指标</div>
+        <div class="page-title">{{ isEdit ? '编辑指标' : '新建指标' }}</div>
         <div class="page-sub">选数据 → 选度量 → 选维度（可关联其他资产）→ 看结果 → 保存</div>
       </div>
     </div>
+
+    <el-alert
+      v-if="isEdit && editStatus === 'PUBLISHED'"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="修改已发布指标保存后会退回草稿状态，需要重新发布。"
+      style="margin-bottom: 12px"
+    />
 
     <el-row :gutter="16">
       <el-col :span="15">
@@ -30,12 +39,12 @@
           <div class="panel-title"><span class="step">2</span> 统计什么（度量）</div>
           <el-form label-width="90px">
             <el-form-item label="度量字段">
-              <el-select v-model="measureId" style="width: 340px" placeholder="选择主资产上的数值字段" :disabled="!assetId">
+              <el-select v-model="measureId" style="width: 340px" placeholder="选择主资产上的数值字段" :disabled="!assetId" @change="syncFormulaFromSelection">
                 <el-option v-for="c in numericColumns" :key="c.id" :label="labelOf(mainAssetName, c)" :value="c.id" />
               </el-select>
             </el-form-item>
             <el-form-item label="聚合方式">
-              <el-radio-group v-model="aggregation">
+              <el-radio-group v-model="aggregation" @change="syncFormulaFromSelection">
                 <el-radio-button label="SUM">求和</el-radio-button>
                 <el-radio-button label="AVG">平均</el-radio-button>
                 <el-radio-button label="COUNT">计数</el-radio-button>
@@ -116,7 +125,9 @@
           <div class="panel-title"><span class="step">5</span> 保存为指标</div>
           <el-form label-width="90px">
             <el-form-item label="指标名称" required><el-input v-model="name" style="width: 320px" /></el-form-item>
-            <el-form-item label="指标编码"><el-input v-model="code" style="width: 220px" placeholder="留空自动生成" /></el-form-item>
+            <el-form-item label="指标编码">
+              <el-input v-model="code" style="width: 220px" placeholder="留空自动生成" :disabled="isEdit" />
+            </el-form-item>
             <el-form-item label="定义 / 统计口径">
               <el-input
                 v-model="definition"
@@ -126,13 +137,9 @@
               />
             </el-form-item>
             <el-form-item label="计算公式">
-              <el-input v-model="formula" placeholder="如 SUM(received_amount)/SUM(receivable_amount)">
-                <template #append>
-                  <el-button @click="fillFormulaFromAggregation">按聚合生成</el-button>
-                </template>
-              </el-input>
+              <el-input v-model="formula" readonly placeholder="选择度量字段和聚合方式后自动生成" />
               <div class="hint" style="width: 100%">
-                计算公式作为指标属性保存，会随指标进入数据集和版本快照。
+                根据度量字段和聚合方式自动生成；编辑已有指标时保留原公式，修改度量或聚合方式后自动更新。
               </div>
             </el-form-item>
             <el-form-item label="单位">
@@ -149,8 +156,14 @@
               </el-select>
               <span v-if="hasTimeDimension" class="hint">由时间维度自动确定（{{ cycle }}）</span>
             </el-form-item>
+            <el-form-item label="责任人">
+              <el-input v-model="ownerName" style="width: 240px" placeholder="如：水务加" />
+            </el-form-item>
             <el-form-item>
-              <el-button type="primary" :loading="saving" @click="onSubmit">保存草稿</el-button>
+              <el-button type="primary" :loading="saving" @click="onSubmit">
+                {{ isEdit ? '保存修改' : '保存草稿' }}
+              </el-button>
+              <el-button v-if="isEdit" @click="$router.push(`/indicators/${indicatorId}`)">取消</el-button>
             </el-form-item>
           </el-form>
         </div>
@@ -176,12 +189,23 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getAsset, listAssets, listDomains, type Asset, type AssetColumn, type Domain } from '@/api/catalog'
-import { createIndicator, previewAggregate, type AggregatePreview } from '@/api/indicator'
+import {
+  createIndicator,
+  getIndicator,
+  previewAggregate,
+  updateIndicator,
+  type AggregatePreview,
+} from '@/api/indicator'
 
+const route = useRoute()
 const router = useRouter()
+const indicatorId = computed(() => (route.params.id ? Number(route.params.id) : null))
+const isEdit = computed(() => indicatorId.value !== null)
+const loading = ref(false)
+const editStatus = ref('DRAFT')
 const domains = ref<Domain[]>([])
 const assets = ref<Asset[]>([])
 const allAssets = ref<Asset[]>([])
@@ -203,6 +227,7 @@ const definition = ref('')
 const formula = ref('')
 const unit = ref('个')
 const cycle = ref('月')
+const ownerName = ref('')
 
 const previewing = ref(false)
 const saving = ref(false)
@@ -268,8 +293,10 @@ function labelOf(assetName: string, column: AssetColumn) {
 
 async function onDomainChange() {
   assetId.value = null
+  measureId.value = null
   columns.value = []
   joins.value = []
+  formula.value = ''
   preview.value = null
   const res = await listAssets({ domain_code: domainCode.value, status: 'PUBLISHED', page_size: 200 })
   assets.value = res.items
@@ -280,6 +307,7 @@ async function onAssetChange() {
   categoryIds.value = []
   timeColumnId.value = null
   joins.value = []
+  formula.value = ''
   preview.value = null
   if (!assetId.value) return
   const detail = await getAsset(assetId.value)
@@ -354,13 +382,61 @@ async function onPreview() {
   }
 }
 
-function fillFormulaFromAggregation() {
+function syncFormulaFromSelection() {
   const column = columns.value.find((c) => c.id === measureId.value)
-  if (!column) {
-    ElMessage.warning('请先选择度量字段')
-    return
+  formula.value = column ? `${aggregation.value}(${column.column_name})` : ''
+}
+
+async function loadIndicatorForEdit(id: number) {
+  const detail = await getIndicator(id)
+  editStatus.value = detail.status
+  name.value = detail.indicator_name
+  code.value = detail.indicator_code
+  definition.value = detail.indicator_def || ''
+  formula.value = detail.formula || ''
+  unit.value = detail.unit || '个'
+  cycle.value = detail.cycle || '月'
+  ownerName.value = detail.owner_name || ''
+  domainCode.value = detail.domain_code || ''
+
+  if (domainCode.value) {
+    const res = await listAssets({ domain_code: domainCode.value, status: 'PUBLISHED', page_size: 200 })
+    assets.value = res.items
+  } else {
+    assets.value = allAssets.value
   }
-  formula.value = `${aggregation.value}(${column.column_name})`
+
+  const source = detail.source_path
+  if (source) {
+    assetId.value = source.asset_id
+    const assetDetail = await getAsset(source.asset_id)
+    columns.value = assetDetail.columns
+    measureId.value = source.asset_column_id
+    aggregation.value = detail.aggregation || 'SUM'
+  }
+
+  for (const join of detail.joins) {
+    if (!joinColumns[join.asset_id]) {
+      const assetDetail = await getAsset(join.asset_id)
+      joinColumns[join.asset_id] = assetDetail.columns
+    }
+  }
+  joins.value = detail.joins.map((join) => ({
+    asset_id: join.asset_id,
+    left_column_id: join.left_asset_column_id,
+    right_column_id: join.right_asset_column_id,
+    join_type: join.join_type,
+  }))
+
+  categoryIds.value = detail.dimensions
+    .filter((dim) => dim.dimension_type !== 'TIME')
+    .map((dim) => dim.asset_column_id)
+  const timeDim = detail.dimensions.find((dim) => dim.dimension_type === 'TIME')
+  if (timeDim) {
+    timeColumnId.value = timeDim.asset_column_id
+    timeGrain.value = timeDim.time_grain || 'MONTH'
+  }
+  if (!formula.value) syncFormulaFromSelection()
 }
 
 async function onSubmit() {
@@ -370,9 +446,8 @@ async function onSubmit() {
   }
   saving.value = true
   try {
-    const created = await createIndicator({
+    const payload = {
       indicator_name: name.value,
-      indicator_code: code.value || null,
       indicator_def: definition.value || null,
       formula: formula.value || null,
       source_asset_column_id: measureId.value,
@@ -381,18 +456,34 @@ async function onSubmit() {
       joins: buildJoins(),
       unit: unit.value,
       cycle: cycle.value,
-    })
-    ElMessage.success(`已创建草稿 ${created.indicator_code}`)
-    router.replace(`/indicators/${created.id}`)
+      owner_name: ownerName.value || null,
+    }
+    if (isEdit.value && indicatorId.value !== null) {
+      await updateIndicator(indicatorId.value, payload)
+      ElMessage.success('已保存')
+      router.push(`/indicators/${indicatorId.value}`)
+    } else {
+      const created = await createIndicator({ ...payload, indicator_code: code.value || null })
+      ElMessage.success(`已创建草稿 ${created.indicator_code}`)
+      router.replace(`/indicators/${created.id}`)
+    }
   } finally {
     saving.value = false
   }
 }
 
 onMounted(async () => {
-  domains.value = await listDomains()
-  const all = await listAssets({ status: 'PUBLISHED', page_size: 200 })
-  allAssets.value = all.items
+  loading.value = true
+  try {
+    domains.value = await listDomains()
+    const all = await listAssets({ status: 'PUBLISHED', page_size: 200 })
+    allAssets.value = all.items
+    if (isEdit.value && indicatorId.value !== null) {
+      await loadIndicatorForEdit(indicatorId.value)
+    }
+  } finally {
+    loading.value = false
+  }
 })
 </script>
 

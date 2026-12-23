@@ -89,6 +89,7 @@ class IndicatorCreate(BaseModel):
 
 class IndicatorUpdate(BaseModel):
     indicator_name: str | None = Field(None, max_length=128)
+    source_asset_column_id: int | None = None
     domain_code: str | None = Field(None, max_length=8)
     theme: str | None = None
     indicator_level: str | None = None

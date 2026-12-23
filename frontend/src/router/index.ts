@@ -98,7 +98,7 @@ const router = createRouter({
         {
           path: 'indicators/:id/edit',
           name: 'indicator-edit',
-          component: () => import('@/views/indicator/IndicatorEdit.vue'),
+          component: () => import('@/views/indicator/IndicatorForm.vue'),
           meta: { title: '编辑指标', group: '数据资产', anyPerm: ['ast:indicator'] },
         },
         {
