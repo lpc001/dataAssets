@@ -117,7 +117,24 @@
           <el-form label-width="90px">
             <el-form-item label="指标名称" required><el-input v-model="name" style="width: 320px" /></el-form-item>
             <el-form-item label="指标编码"><el-input v-model="code" style="width: 220px" placeholder="留空自动生成" /></el-form-item>
-            <el-form-item label="指标定义"><el-input v-model="definition" type="textarea" :rows="2" /></el-form-item>
+            <el-form-item label="定义 / 统计口径">
+              <el-input
+                v-model="definition"
+                type="textarea"
+                :rows="2"
+                placeholder="说明指标的业务含义、统计范围和统计口径"
+              />
+            </el-form-item>
+            <el-form-item label="计算公式">
+              <el-input v-model="formula" placeholder="如 SUM(received_amount)/SUM(receivable_amount)">
+                <template #append>
+                  <el-button @click="fillFormulaFromAggregation">按聚合生成</el-button>
+                </template>
+              </el-input>
+              <div class="hint" style="width: 100%">
+                计算公式作为指标属性保存，会随指标进入数据集和版本快照。
+              </div>
+            </el-form-item>
             <el-form-item label="单位">
               <el-select v-model="unit" style="width: 150px">
                 <el-option v-for="u in UNITS" :key="u" :label="u" :value="u" />
@@ -183,6 +200,7 @@ const joins = ref<{ asset_id: number | null; left_column_id: number | null; righ
 const name = ref('')
 const code = ref('')
 const definition = ref('')
+const formula = ref('')
 const unit = ref('个')
 const cycle = ref('月')
 
@@ -336,6 +354,15 @@ async function onPreview() {
   }
 }
 
+function fillFormulaFromAggregation() {
+  const column = columns.value.find((c) => c.id === measureId.value)
+  if (!column) {
+    ElMessage.warning('请先选择度量字段')
+    return
+  }
+  formula.value = `${aggregation.value}(${column.column_name})`
+}
+
 async function onSubmit() {
   if (!assetId.value || !name.value || !measureId.value) {
     ElMessage.warning('请选择资产、度量字段并填写指标名称')
@@ -347,6 +374,7 @@ async function onSubmit() {
       indicator_name: name.value,
       indicator_code: code.value || null,
       indicator_def: definition.value || null,
+      formula: formula.value || null,
       source_asset_column_id: measureId.value,
       aggregation: aggregation.value,
       dimensions: buildDimensions(),

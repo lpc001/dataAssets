@@ -3,7 +3,9 @@
     <div class="page-header">
       <div>
         <div class="page-title">指标中心</div>
-        <div class="page-sub">指标从资产字段长出，校验通过后发布；台账在 data_assets 内以视图提供</div>
+        <div class="page-sub">
+          指标从资产字段长出，校验通过后发布；指标定义/统计口径和计算公式在指标详情中维护
+        </div>
       </div>
       <div class="page-actions">
         <el-button :loading="loading" @click="reload">刷新</el-button>
