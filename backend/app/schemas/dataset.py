@@ -36,6 +36,42 @@ class DatasetCaliberOut(BaseModel):
     status: str | None = None
 
 
+class DatasetOptionAsset(BaseModel):
+    id: int
+    asset_code: str | None = None
+    asset_name: str
+    table_name: str | None = None
+    group_type: str | None = None
+    domain_code: str | None = None
+
+
+class DatasetOptionIndicator(BaseModel):
+    id: int
+    indicator_code: str
+    indicator_name: str
+    theme: str | None = None
+    domain_code: str | None = None
+    unit: str | None = None
+    status: str | None = None
+    caliber_id: int | None = None
+    source_type: str | None = None
+
+
+class DatasetOptionCaliber(BaseModel):
+    id: int
+    caliber_code: str
+    caliber_name: str
+    caliber_kind: str | None = None
+    apply_layer: str | None = None
+    status: str | None = None
+
+
+class DatasetFormOptions(BaseModel):
+    assets: list[DatasetOptionAsset] = Field(default_factory=list)
+    indicators: list[DatasetOptionIndicator] = Field(default_factory=list)
+    calibers: list[DatasetOptionCaliber] = Field(default_factory=list)
+
+
 class DatasetOut(BaseModel):
     id: int
     dataset_code: str
@@ -66,7 +102,7 @@ class DatasetDetail(DatasetOut):
 
 
 class DatasetCreate(BaseModel):
-    dataset_code: str = Field(min_length=2, max_length=64)
+    dataset_code: str | None = Field(default=None, max_length=64)
     dataset_name: str = Field(min_length=1, max_length=128)
     domain_code: str | None = Field(default=None, max_length=8)
     business_theme: str | None = Field(default=None, max_length=128)
@@ -86,7 +122,7 @@ class DatasetCreate(BaseModel):
 
 
 class DatasetUpdate(BaseModel):
-    dataset_code: str | None = Field(default=None, min_length=2, max_length=64)
+    dataset_code: str | None = Field(default=None, max_length=64)
     dataset_name: str | None = Field(default=None, min_length=1, max_length=128)
     domain_code: str | None = Field(default=None, max_length=8)
     business_theme: str | None = Field(default=None, max_length=128)

@@ -16,7 +16,11 @@ from app.schemas.dataset import (
     DatasetCaliberOut,
     DatasetCreate,
     DatasetDetail,
+    DatasetFormOptions,
     DatasetIndicatorOut,
+    DatasetOptionAsset,
+    DatasetOptionCaliber,
+    DatasetOptionIndicator,
     DatasetOut,
     DatasetUpdate,
 )
@@ -45,6 +49,13 @@ def _counts(db: Session, dataset_id: int) -> tuple[int, int, int]:
         select(func.count()).select_from(DatasetCaliber).where(DatasetCaliber.dataset_id == dataset_id)
     ) or 0
     return int(assets), int(indicators), int(calibers)
+
+
+def _next_dataset_code(db: Session, domain_code: str | None) -> str:
+    prefix = f"DS-{(domain_code or 'GEN').upper()}-"
+    codes = db.scalars(select(Dataset.dataset_code).where(Dataset.dataset_code.like(f"{prefix}%"))).all()
+    numbers = [int(c[len(prefix):]) for c in codes if c[len(prefix):].isdigit()]
+    return f"{prefix}{(max(numbers) if numbers else 0) + 1:03d}"
 
 
 def _to_out(db: Session, ds: Dataset) -> DatasetOut:
@@ -223,9 +234,13 @@ def create_dataset(
     user: User = Depends(require_perm("ast:dataset")),
 ):
     _check_status(payload.status)
-    if db.scalar(select(Dataset.id).where(Dataset.dataset_code == payload.dataset_code)):
-        raise HTTPException(status_code=409, detail="数据集编码已存在")
     data = payload.model_dump(exclude={"asset_ids", "indicator_ids", "caliber_ids"})
+    code = (data.get("dataset_code") or "").strip()
+    if not code:
+        code = _next_dataset_code(db, data.get("domain_code"))
+    elif db.scalar(select(Dataset.id).where(Dataset.dataset_code == code)):
+        raise HTTPException(status_code=409, detail="数据集编码已存在")
+    data["dataset_code"] = code
     now = datetime.now()
     ds = Dataset(**data, created_at=now, updated_at=now)
     db.add(ds)
@@ -236,6 +251,63 @@ def create_dataset(
     db.commit()
     db.refresh(ds)
     return _detail(db, ds)
+
+
+@router.get("/form-options", response_model=DatasetFormOptions)
+def dataset_form_options(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_perm("ast:dataset")),
+):
+    asset_rows = db.execute(
+        select(Asset, ResourceTable)
+        .join(ResourceTable, ResourceTable.id == Asset.resource_table_id)
+        .where(Asset.status == "PUBLISHED")
+        .order_by(Asset.id)
+    ).all()
+    indicators = db.scalars(
+        select(Indicator).where(Indicator.status != "RETIRED").order_by(Indicator.indicator_code)
+    ).all()
+    calibers = db.scalars(
+        select(Caliber).where(Caliber.status != "RETIRED").order_by(Caliber.caliber_code)
+    ).all()
+    return DatasetFormOptions(
+        assets=[
+            DatasetOptionAsset(
+                id=asset.id,
+                asset_code=asset.asset_code,
+                asset_name=asset.asset_name,
+                table_name=resource.table_name,
+                group_type=asset.group_type,
+                domain_code=asset.domain_code,
+            )
+            for asset, resource in asset_rows
+        ],
+        indicators=[
+            DatasetOptionIndicator(
+                id=indicator.id,
+                indicator_code=indicator.indicator_code,
+                indicator_name=indicator.indicator_name,
+                theme=indicator.theme,
+                domain_code=indicator.domain_code,
+                unit=indicator.unit,
+                status=indicator.status,
+                caliber_id=indicator.caliber_id,
+                source_type=indicator.source_type,
+            )
+            for indicator in indicators
+        ],
+        calibers=[
+            DatasetOptionCaliber(
+                id=caliber.id,
+                caliber_code=caliber.caliber_code,
+                caliber_name=caliber.caliber_name,
+                caliber_kind=caliber.caliber_kind,
+                apply_layer=caliber.apply_layer,
+                status=caliber.status,
+            )
+            for caliber in calibers
+        ],
+    )
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetail)
@@ -261,9 +333,16 @@ def update_dataset(
     caliber_ids = data.pop("caliber_ids", None)
     if "status" in data and data["status"] is not None:
         _check_status(data["status"])
-    if "dataset_code" in data and data["dataset_code"] and data["dataset_code"] != ds.dataset_code:
-        if db.scalar(select(Dataset.id).where(Dataset.dataset_code == data["dataset_code"], Dataset.id != ds.id)):
-            raise HTTPException(status_code=409, detail="数据集编码已存在")
+    if "dataset_code" in data:
+        code = (data.get("dataset_code") or "").strip()
+        if not code:
+            data.pop("dataset_code", None)
+        else:
+            data["dataset_code"] = code
+            if code != ds.dataset_code and db.scalar(
+                select(Dataset.id).where(Dataset.dataset_code == code, Dataset.id != ds.id)
+            ):
+                raise HTTPException(status_code=409, detail="数据集编码已存在")
     for key, value in data.items():
         setattr(ds, key, value)
     ds.updated_at = datetime.now()
@@ -307,3 +386,16 @@ def retire_dataset(
     db.commit()
     db.refresh(ds)
     return _detail(db, ds)
+
+
+@router.delete("/{dataset_id}", status_code=204)
+def delete_dataset(
+    dataset_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_perm("ast:dataset")),
+) -> None:
+    ds = _get_or_404(db, dataset_id)
+    for model in (DatasetAsset, DatasetIndicator, DatasetCaliber):
+        db.execute(delete(model).where(model.dataset_id == ds.id))
+    db.delete(ds)
+    db.commit()

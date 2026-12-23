@@ -102,6 +102,50 @@ def test_dataset_create_detail_patch_publish(client, db_session):
     assert published.json()["status"] == "PUBLISHED"
 
 
+def test_dataset_form_options_auto_code_update_and_delete(client, db_session):
+    asset, indicator, caliber = _seed_members(db_session)
+    options = client.get("/api/v1/datasets/form-options")
+    assert options.status_code == 200
+    body = options.json()
+    assert any(a["id"] == asset.id for a in body["assets"])
+    assert any(i["id"] == indicator.id for i in body["indicators"])
+    assert any(c["id"] == caliber.id for c in body["calibers"])
+
+    first = client.post(
+        "/api/v1/datasets",
+        json={
+            "dataset_name": "自动编码测试一",
+            "domain_code": "mkt",
+            "asset_ids": [asset.id],
+            "indicator_ids": [indicator.id],
+            "caliber_ids": [caliber.id],
+        },
+    )
+    assert first.status_code == 201, first.text
+    first_body = first.json()
+    assert first_body["dataset_code"] == "DS-MKT-001"
+
+    second = client.post(
+        "/api/v1/datasets",
+        json={"dataset_name": "自动编码测试二", "domain_code": "mkt"},
+    )
+    assert second.status_code == 201
+    second_body = second.json()
+    assert second_body["dataset_code"] == "DS-MKT-002"
+
+    kept_code = client.patch(
+        f"/api/v1/datasets/{first_body['id']}", json={"dataset_code": "", "dataset_name": "自动编码测试一（改）"}
+    )
+    assert kept_code.status_code == 200
+    assert kept_code.json()["dataset_code"] == "DS-MKT-001"
+
+    deleted = client.delete(f"/api/v1/datasets/{second_body['id']}")
+    assert deleted.status_code == 204
+    assert client.get(f"/api/v1/datasets/{second_body['id']}").status_code == 404
+    listing = client.get("/api/v1/datasets").json()
+    assert [d["id"] for d in listing] == [first_body["id"]]
+
+
 def test_dataset_duplicate_code_and_invalid_member(client, db_session):
     asset, _, _ = _seed_members(db_session)
     payload = {"dataset_code": "DS-TEST-002", "dataset_name": "重复测试", "asset_ids": [asset.id]}

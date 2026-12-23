@@ -102,6 +102,18 @@ const router = createRouter({
           meta: { title: '主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
         },
         {
+          path: 'datasets/new',
+          name: 'dataset-new',
+          component: () => import('@/views/dataset/DatasetForm.vue'),
+          meta: { title: '新建主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
+        },
+        {
+          path: 'datasets/:id/edit',
+          name: 'dataset-edit',
+          component: () => import('@/views/dataset/DatasetForm.vue'),
+          meta: { title: '编辑主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
+        },
+        {
           path: 'indicators/:id',
           name: 'indicator-detail',
           component: () => import('@/views/indicator/IndicatorDetail.vue'),

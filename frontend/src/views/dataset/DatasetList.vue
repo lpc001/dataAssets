@@ -9,6 +9,7 @@
       </div>
       <div class="page-actions">
         <el-button :loading="loading" @click="reload">刷新</el-button>
+        <el-button type="primary" @click="goCreate">新建数据集</el-button>
       </div>
     </div>
 
@@ -54,7 +55,7 @@
         <el-button type="primary" @click="reload">查询</el-button>
       </div>
 
-      <el-table :data="rows" v-loading="loading" @row-click="openDetail">
+      <el-table :data="rows" v-loading="loading" empty-text="暂无主题数据集，点击右上角新建" @row-click="openDetail">
         <el-table-column label="数据集编码" width="130">
           <template #default="{ row }"><span class="mono">{{ row.dataset_code }}</span></template>
         </el-table-column>
@@ -92,9 +93,11 @@
             <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" align="right">
+        <el-table-column label="操作" width="190" align="right">
           <template #default="{ row }">
             <el-button size="small" text type="primary" @click.stop="openDetail(row)">查看</el-button>
+            <el-button size="small" text @click.stop="goEdit(row)">编辑</el-button>
+            <el-button size="small" text type="danger" @click.stop="confirmDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -108,6 +111,19 @@
             <el-tag size="small" effect="plain">{{ domainName(detail.domain_code) }}</el-tag>
             <el-tag size="small" effect="plain">{{ detail.version }}</el-tag>
             <el-tag size="small" :type="statusType(detail.status)">{{ statusLabel(detail.status) }}</el-tag>
+            <div class="detail-actions">
+              <el-button size="small" @click="goEdit(detail)">编辑</el-button>
+              <el-button v-if="detail.status === 'DRAFT'" size="small" type="success" @click="onPublish(detail)">
+                发布
+              </el-button>
+              <el-button v-if="detail.status === 'PUBLISHED'" size="small" type="warning" @click="onRetire(detail)">
+                废止
+              </el-button>
+              <el-button v-if="detail.status === 'RETIRED'" size="small" type="success" @click="onPublish(detail)">
+                重新发布
+              </el-button>
+              <el-button size="small" type="danger" plain @click="confirmDelete(detail)">删除</el-button>
+            </div>
           </div>
 
           <el-descriptions :column="2" border class="detail-desc">
@@ -179,9 +195,21 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { listDomains, type Domain } from '@/api/catalog'
-import { getDataset, listDatasets, type Dataset, type DatasetAsset, type DatasetDetail } from '@/api/dataset'
+import {
+  deleteDataset,
+  getDataset,
+  listDatasets,
+  publishDataset,
+  retireDataset,
+  type Dataset,
+  type DatasetAsset,
+  type DatasetDetail,
+} from '@/api/dataset'
 
+const router = useRouter()
 const domains = ref<Domain[]>([])
 const rows = ref<Dataset[]>([])
 const loading = ref(false)
@@ -249,6 +277,69 @@ async function openDetail(row: Dataset) {
     detail.value = await getDataset(row.id)
   } finally {
     detailLoading.value = false
+  }
+}
+
+function goCreate() {
+  router.push('/datasets/new')
+}
+
+function goEdit(row: Dataset | DatasetDetail) {
+  router.push(`/datasets/${row.id}/edit`)
+}
+
+async function confirmDelete(row: Dataset | DatasetDetail) {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除主题数据集「${row.dataset_name}」吗？删除后将同时移除它与模型资产、指标、口径的关联，且不可恢复。`,
+      '删除确认',
+      {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger',
+      },
+    )
+  } catch {
+    return
+  }
+  await deleteDataset(row.id)
+  ElMessage.success('已删除')
+  if (detail.value?.id === row.id) {
+    drawer.value = false
+    detail.value = null
+  }
+  await reload()
+}
+
+async function onPublish(row: Dataset | DatasetDetail) {
+  try {
+    const updated = await publishDataset(row.id)
+    ElMessage.success('已发布')
+    if (detail.value?.id === row.id) detail.value = updated
+    await reload()
+  } catch {
+    // 错误提示由 http 拦截器统一展示
+  }
+}
+
+async function onRetire(row: Dataset | DatasetDetail) {
+  try {
+    await ElMessageBox.confirm(`确定废止主题数据集「${row.dataset_name}」吗？`, '废止确认', {
+      type: 'warning',
+      confirmButtonText: '废止',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  try {
+    const updated = await retireDataset(row.id)
+    ElMessage.success('已废止')
+    if (detail.value?.id === row.id) detail.value = updated
+    await reload()
+  } catch {
+    // 错误提示由 http 拦截器统一展示
   }
 }
 
@@ -325,8 +416,14 @@ onMounted(async () => {
 .detail-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 14px;
+}
+.detail-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
 }
 .detail-desc {
   margin-bottom: 14px;
