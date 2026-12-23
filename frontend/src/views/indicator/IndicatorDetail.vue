@@ -32,6 +32,14 @@
             <el-descriptions-item label="责任人">{{ data?.owner_name || '—' }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ statusLabel(data?.status) }}</el-descriptions-item>
           </el-descriptions>
+          <el-alert
+            v-if="formulaMismatch"
+            type="warning"
+            :closable="false"
+            show-icon
+            :title="`已保存的公式与当前来源字段不一致；按当前配置应为 ${expectedFormula}`"
+            style="margin-top: 12px"
+          />
         </div>
 
         <div class="card panel">
@@ -119,7 +127,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listDomains, type Domain } from '@/api/catalog'
@@ -141,6 +149,14 @@ const data = ref<IndicatorDetail | null>(null)
 const domains = ref<Domain[]>([])
 const preview = ref<AggregatePreview | null>(null)
 const previewRows = ref<Record<string, unknown>[]>([])
+const expectedFormula = computed(() => {
+  const detail = data.value
+  if (!detail?.source_path?.column_name || !detail.aggregation) return ''
+  return `${detail.aggregation}(${detail.source_path.column_name})`
+})
+const formulaMismatch = computed(
+  () => !!data.value?.formula && !!expectedFormula.value && data.value.formula !== expectedFormula.value,
+)
 
 const STATUS_LABELS: Record<string, string> = { DRAFT: '草稿', PUBLISHED: '已发布', RETIRED: '已废止' }
 const AGG_LABELS: Record<string, string> = { SUM: '求和', AVG: '平均', COUNT: '计数', MAX: '最大', MIN: '最小' }

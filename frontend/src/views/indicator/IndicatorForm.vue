@@ -52,6 +52,14 @@
                 <el-radio-button label="MIN">最小</el-radio-button>
               </el-radio-group>
             </el-form-item>
+            <el-alert
+              v-if="measureWarning"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="measureWarning"
+              style="margin: 0 0 12px 90px"
+            />
           </el-form>
         </div>
 
@@ -139,7 +147,7 @@
             <el-form-item label="计算公式">
               <el-input v-model="formula" readonly placeholder="选择度量字段和聚合方式后自动生成" />
               <div class="hint" style="width: 100%">
-                根据度量字段和聚合方式自动生成；编辑已有指标时保留原公式，修改度量或聚合方式后自动更新。
+                根据当前度量字段和聚合方式自动生成；编辑已有指标时也会按当前配置重新生成，原业务含义请在“定义 / 统计口径”中说明。
               </div>
             </el-form-item>
             <el-form-item label="单位">
@@ -269,6 +277,13 @@ const isTime = (t: string | null) => /date|time/i.test(t || '')
 const isNumeric = (t: string | null) => /int|numeric|decimal|float|double|real|money|number/i.test(t || '')
 
 const numericColumns = computed(() => columns.value.filter((c) => isNumeric(c.data_type)))
+const measureColumn = computed(() => columns.value.find((c) => c.id === measureId.value) || null)
+const measureWarning = computed(() => {
+  const column = measureColumn.value
+  if (!column || aggregation.value === 'COUNT') return ''
+  if (isNumeric(column.data_type)) return ''
+  return `当前度量字段 ${column.column_name} 的数据类型为 ${column.data_type || '未知'}，不适合使用 ${aggregation.value} 聚合，请重新选择度量字段。`
+})
 const timeOptions = computed(() => [
   ...columns.value.filter((c) => isTime(c.data_type)).map((c) => ({ column: c, assetName: mainAssetName.value })),
   ...joinedColumns.value.filter((x) => isTime(x.column.data_type)),
@@ -393,7 +408,6 @@ async function loadIndicatorForEdit(id: number) {
   name.value = detail.indicator_name
   code.value = detail.indicator_code
   definition.value = detail.indicator_def || ''
-  formula.value = detail.formula || ''
   unit.value = detail.unit || '个'
   cycle.value = detail.cycle || '月'
   ownerName.value = detail.owner_name || ''
@@ -436,7 +450,7 @@ async function loadIndicatorForEdit(id: number) {
     timeColumnId.value = timeDim.asset_column_id
     timeGrain.value = timeDim.time_grain || 'MONTH'
   }
-  if (!formula.value) syncFormulaFromSelection()
+  syncFormulaFromSelection()
 }
 
 async function onSubmit() {
