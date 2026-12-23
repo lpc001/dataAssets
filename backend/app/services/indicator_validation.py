@@ -127,7 +127,12 @@ def validate_indicator(db: Session, indicator: Indicator, enabled: set[str] | No
         issues.append(_issue("R10", "责任人", "WARN", "已发布指标应填写责任人"))
 
     if on("R11"):
-        if source_asset is not None and indicator.domain_code and source_asset.domain_code != indicator.domain_code:
+        if (
+            source_asset is not None
+            and indicator.domain_code
+            and source_asset.domain_code
+            and source_asset.domain_code != indicator.domain_code
+        ):
             issues.append(
                 _issue(
                     "R11",
