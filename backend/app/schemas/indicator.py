@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class PathOut(BaseModel):
     asset_id: int
+    asset_column_id: int
     asset_name: str
     schema_name: str
     table_name: str
@@ -29,6 +30,8 @@ class JoinOut(BaseModel):
     id: int
     asset_id: int
     asset_name: str
+    left_asset_column_id: int
+    right_asset_column_id: int
     left_column_name: str
     right_column_name: str
     join_type: str

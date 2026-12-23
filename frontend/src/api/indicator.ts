@@ -2,6 +2,7 @@ import http from './http'
 
 export interface PathInfo {
   asset_id: number
+  asset_column_id: number
   asset_name: string
   schema_name: string
   table_name: string
@@ -26,7 +27,7 @@ export interface Indicator {
   owner_name: string | null
   aggregation: string
   dimensions: { id: number; asset_column_id: number; column_name: string; data_type: string | null; dimension_type: string; time_grain: string | null }[]
-  joins: { id: number; asset_id: number; asset_name: string; left_column_name: string; right_column_name: string; join_type: string }[]
+  joins: { id: number; asset_id: number; asset_name: string; left_asset_column_id: number; right_asset_column_id: number; left_column_name: string; right_column_name: string; join_type: string }[]
   source_path: PathInfo | null
   carry_path: PathInfo | null
   validation: ValidationInfo

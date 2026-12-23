@@ -53,9 +53,10 @@
             <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" align="right">
+        <el-table-column label="操作" width="160" align="right">
           <template #default="{ row }">
             <el-button size="small" text type="primary" @click.stop="openDetail(row)">查看</el-button>
+            <el-button size="small" text @click.stop="$router.push(`/indicators/${row.id}/edit`)">编辑</el-button>
           </template>
         </el-table-column>
       </el-table>

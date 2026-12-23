@@ -8,6 +8,7 @@
       </div>
       <div class="page-actions">
         <el-tag :type="statusType(data?.status)">{{ statusLabel(data?.status) }}</el-tag>
+        <el-button type="primary" plain @click="goEdit">编辑</el-button>
         <el-button v-if="data?.status === 'DRAFT'" type="primary" :loading="saving" @click="onPublish">发布</el-button>
         <el-button v-if="data?.status === 'PUBLISHED'" plain type="warning" @click="onRetire">废止</el-button>
       </div>
@@ -17,36 +18,25 @@
       <el-col :span="14">
         <div class="card panel">
           <div class="panel-title">指标信息</div>
-          <el-form :model="form" label-width="100px">
-            <el-form-item label="名称"><el-input v-model="form.indicator_name" /></el-form-item>
-            <el-form-item label="定义 / 统计口径"><el-input v-model="form.indicator_def" type="textarea" :rows="2" /></el-form-item>
-            <el-form-item label="计算公式"><el-input v-model="form.formula" /></el-form-item>
-            <el-form-item label="单位">
-              <el-select v-model="form.unit" style="width: 160px">
-                <el-option v-for="u in UNITS" :key="u" :label="u" :value="u" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="周期">
-              <el-select v-model="form.cycle" style="width: 160px" :disabled="hasTimeDimension">
-                <el-option label="日" value="日" />
-                <el-option label="月" value="月" />
-                <el-option label="季" value="季" />
-                <el-option label="年" value="年" />
-              </el-select>
-              <span v-if="hasTimeDimension" class="hint">由时间维度自动确定</span>
-            </el-form-item>
-            <el-form-item label="责任人"><el-input v-model="form.owner_name" style="width: 240px" /></el-form-item>
-            <el-form-item>
-              <el-button type="primary" :loading="saving" @click="onSave">保存</el-button>
-              <span class="hint">修改已发布指标会退回草稿</span>
-            </el-form-item>
-          </el-form>
+          <el-descriptions :column="2" border>
+            <el-descriptions-item label="名称">{{ data?.indicator_name || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="数据域">{{ domainName(data?.domain_code ?? null) }}</el-descriptions-item>
+            <el-descriptions-item label="定义 / 统计口径" :span="2">
+              {{ data?.indicator_def || '—' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="计算公式" :span="2">
+              <span class="mono">{{ data?.formula || '—' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="单位">{{ data?.unit || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="周期">{{ data?.cycle || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="责任人">{{ data?.owner_name || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="状态">{{ statusLabel(data?.status) }}</el-descriptions-item>
+          </el-descriptions>
         </div>
 
         <div class="card panel">
           <div class="panel-title">取数路径</div>
           <div v-if="data?.source_path" class="path">
-            <div class="path-row"><span class="label">数据域</span>{{ domainName(data.domain_code) }}</div>
             <div class="path-row"><span class="label">来源资产</span>{{ data.source_path.asset_name }}</div>
             <div class="path-row">
               <span class="label">取数字段</span>
@@ -72,6 +62,30 @@
             <div class="path-row"><span class="label">数据来源</span>由该资产所属数据源提供（只读）</div>
           </div>
           <el-alert v-else type="error" :closable="false" show-icon title="来源字段未挂载，无法发布" />
+        </div>
+
+        <div class="card panel">
+          <div class="panel-title">数据预览</div>
+          <div class="preview-toolbar">
+            <el-button type="primary" :loading="previewLoading" :disabled="!data?.source_path" @click="onPreview">
+              预览数据
+            </el-button>
+            <span class="hint">按指标已配置的统计维度、关联资产和聚合方式汇总，最多返回 20 行。</span>
+          </div>
+          <template v-if="preview">
+            <div class="hint preview-hint">{{ preview.hint }}</div>
+            <el-table :data="previewRows" size="small" max-height="320">
+              <el-table-column
+                v-for="col in preview.columns"
+                :key="col"
+                :prop="col"
+                :label="col"
+                min-width="120"
+              />
+            </el-table>
+            <div v-if="!previewRows.length" class="empty">暂无数据</div>
+          </template>
+          <div v-else class="empty">点击“预览数据”查看按当前指标配置汇总的结果。</div>
         </div>
       </el-col>
 
@@ -105,22 +119,30 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listDomains, type Domain } from '@/api/catalog'
-import { getIndicator, publishIndicator, retireIndicator, updateIndicator, type IndicatorDetail } from '@/api/indicator'
+import {
+  getIndicator,
+  previewAggregate,
+  publishIndicator,
+  retireIndicator,
+  type AggregatePreview,
+  type IndicatorDetail,
+} from '@/api/indicator'
 
 const route = useRoute()
+const router = useRouter()
 const loading = ref(false)
 const saving = ref(false)
+const previewLoading = ref(false)
 const data = ref<IndicatorDetail | null>(null)
 const domains = ref<Domain[]>([])
-const UNITS = ['%', '元', 'm³', '户', '个', '次', '小时', '分钟', '秒', '元/m³']
-const form = reactive<any>({ indicator_name: '', indicator_def: '', formula: '', unit: '', cycle: '', owner_name: '' })
+const preview = ref<AggregatePreview | null>(null)
+const previewRows = ref<Record<string, unknown>[]>([])
 
 const STATUS_LABELS: Record<string, string> = { DRAFT: '草稿', PUBLISHED: '已发布', RETIRED: '已废止' }
-const hasTimeDimension = computed(() => !!data.value?.dimensions?.some((d) => d.dimension_type === 'TIME'))
 const AGG_LABELS: Record<string, string> = { SUM: '求和', AVG: '平均', COUNT: '计数', MAX: '最大', MIN: '最小' }
 const GRAIN_LABELS: Record<string, string> = { YEAR: '年', QUARTER: '季', MONTH: '月', DAY: '日' }
 
@@ -149,32 +171,61 @@ function fmt(value: string | null) {
   return value ? value.replace('T', ' ').slice(0, 16) : '—'
 }
 
+function goEdit() {
+  router.push(`/indicators/${route.params.id}/edit`)
+}
+
 async function load() {
   loading.value = true
   try {
     const detail = await getIndicator(Number(route.params.id))
     data.value = detail
-    Object.assign(form, {
-      indicator_name: detail.indicator_name,
-      indicator_def: detail.indicator_def || '',
-      formula: detail.formula || '',
-      unit: detail.unit || '',
-      cycle: detail.cycle || '',
-      owner_name: detail.owner_name || '',
-    })
+    preview.value = null
+    previewRows.value = []
   } finally {
     loading.value = false
   }
 }
 
-async function onSave() {
-  saving.value = true
+async function onPreview() {
+  if (!data.value?.source_path?.asset_column_id) {
+    ElMessage.warning('来源字段未挂载，无法预览')
+    return
+  }
+  const detail = data.value
+  const source = detail.source_path
+  if (!source) return
+  previewLoading.value = true
   try {
-    await updateIndicator(Number(route.params.id), { ...form })
-    ElMessage.success('已保存')
-    await load()
+    const result = await previewAggregate({
+      asset_id: source.asset_id,
+      measure_asset_column_id: source.asset_column_id,
+      aggregation: detail.aggregation,
+      dimensions: detail.dimensions.map((d) => ({
+        asset_column_id: d.asset_column_id,
+        time_grain: d.time_grain,
+      })),
+      joins: detail.joins.map((j) => ({
+        asset_id: j.asset_id,
+        left_asset_column_id: j.left_asset_column_id,
+        right_asset_column_id: j.right_asset_column_id,
+        join_type: j.join_type,
+      })),
+    })
+    preview.value = result
+    const rows: Record<string, unknown>[] = []
+    for (const row of result.rows) {
+      const obj: Record<string, unknown> = {}
+      result.columns.forEach((col, index) => {
+        obj[col] = row[index]
+      })
+      rows.push(obj)
+    }
+    previewRows.value = rows
+  } catch {
+    // 错误提示由 http 拦截器统一展示
   } finally {
-    saving.value = false
+    previewLoading.value = false
   }
 }
 
@@ -244,5 +295,14 @@ onMounted(async () => {
   margin-left: 12px;
   font-size: 12px;
   color: var(--color-text-secondary);
+}
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.preview-hint {
+  margin: 0 0 8px;
 }
 </style>

@@ -60,6 +60,7 @@ def _path(db: Session, column_id: int | None) -> PathOut | None:
         return None
     return PathOut(
         asset_id=asset.id,
+        asset_column_id=column.id,
         asset_name=asset.asset_name,
         schema_name=resource.schema_name,
         table_name=resource.table_name,
@@ -112,6 +113,8 @@ def _joins_out(db: Session, indicator_id: int) -> list[JoinOut]:
                 id=join.id,
                 asset_id=join.asset_id,
                 asset_name=asset.asset_name if asset else "",
+                left_asset_column_id=join.left_asset_column_id,
+                right_asset_column_id=join.right_asset_column_id,
                 left_column_name=left.column_name if left else "",
                 right_column_name=right.column_name if right else "",
                 join_type=join.join_type,
