@@ -1,26 +1,40 @@
 <template>
   <div class="layout">
-    <aside class="sidebar">
+    <aside class="sidebar" :class="{ collapsed: sidebarCollapsed }">
       <div class="logo">
         <img v-if="brand.logo" :src="brand.logo" class="logo-img" alt="logo" />
         <span v-else class="drop"></span>
-        <span>{{ brand.parts.head }}<b>{{ brand.parts.tail }}</b></span>
+        <span class="logo-text">{{ brand.parts.head }}<b>{{ brand.parts.tail }}</b></span>
       </div>
       <template v-for="g in visibleGroups" :key="g.name">
-        <div class="nav-group">{{ g.name }}</div>
+        <div class="nav-group"><span>{{ g.name }}</span></div>
         <router-link
           v-for="item in g.items"
           :key="item.path"
           :to="item.path"
           class="nav-item"
           :class="{ active: $route.path.startsWith(item.path) }"
-          >{{ item.title }}</router-link
+          :title="sidebarCollapsed ? item.title : undefined"
         >
+          <span class="nav-icon">{{ item.title.slice(0, 1) }}</span>
+          <span class="nav-text">{{ item.title }}</span>
+        </router-link>
       </template>
     </aside>
     <div class="main">
       <header class="topbar">
-        <span class="crumb">{{ brand.name || '水务指标平台' }}</span>
+        <div class="topbar-left">
+          <button
+            type="button"
+            class="sidebar-toggle"
+            :title="sidebarCollapsed ? '展开菜单' : '折叠菜单'"
+            :aria-label="sidebarCollapsed ? '展开菜单' : '折叠菜单'"
+            @click="toggleSidebar"
+          >
+            ☰
+          </button>
+          <span class="crumb">{{ brand.name || '水务指标平台' }}</span>
+        </div>
         <div class="user-area">
           <span class="avatar">{{ avatarText }}</span>
           <span class="user-name">{{ auth.me?.full_name || auth.me?.username }}</span>
@@ -133,6 +147,14 @@ const visibleGroups = computed(() => {
 
 const avatarText = computed(() => (auth.me?.full_name || auth.me?.username || '·').slice(0, 1))
 
+const SIDEBAR_KEY = 'platform_sidebar_collapsed'
+const sidebarCollapsed = ref(localStorage.getItem(SIDEBAR_KEY) === '1')
+
+function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed.value ? '1' : '0')
+}
+
 onMounted(() => {
   auth.ensureMe()
   brand.load()
@@ -220,6 +242,28 @@ function onLogout() {
   padding: 20px 0;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
+  transition: width 0.2s ease;
+}
+.sidebar.collapsed {
+  width: 68px;
+}
+.sidebar.collapsed .logo {
+  padding: 0 0 20px;
+  justify-content: center;
+}
+.sidebar.collapsed .logo-text,
+.sidebar.collapsed .nav-group,
+.sidebar.collapsed .nav-text {
+  display: none;
+}
+.sidebar.collapsed .nav-item {
+  justify-content: center;
+  padding: 11px 0;
+  gap: 0;
+}
+.sidebar.collapsed .nav-icon {
+  display: flex;
 }
 .logo {
   display: flex;
@@ -248,13 +292,28 @@ function onLogout() {
   letter-spacing: 1px;
 }
 .nav-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 11px 20px;
   color: var(--color-text-secondary);
   text-decoration: none;
   font-size: 14px;
   border-left: 3px solid transparent;
   transition: 0.15s;
+}
+.nav-icon {
+  display: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--color-tint);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 .nav-item:hover {
   color: var(--color-primary);
@@ -281,9 +340,36 @@ function onLogout() {
   justify-content: space-between;
   padding: 0 24px;
 }
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.sidebar-toggle {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sidebar-toggle:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
 .crumb {
   font-size: 13px;
   color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .user-area {
   display: flex;
