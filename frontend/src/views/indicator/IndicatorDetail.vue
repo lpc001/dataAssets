@@ -159,22 +159,33 @@ const data = ref<IndicatorDetail | null>(null)
 const domains = ref<Domain[]>([])
 const preview = ref<AggregatePreview | null>(null)
 const previewRows = ref<Record<string, unknown>[]>([])
+function aggCall(agg: string, column: string) {
+  return agg === 'COUNT_DISTINCT' ? `COUNT(DISTINCT ${column})` : `${agg}(${column})`
+}
+
 const expectedFormula = computed(() => {
   const detail = data.value
   if (!detail?.source_path?.column_name || !detail.aggregation) return ''
   if (detail.calc_type === 'RATIO') {
     const denominator = detail.denominator_path?.column_name
     if (!denominator || !detail.denominator_aggregation) return ''
-    return `${detail.aggregation}(${detail.source_path.column_name})/${detail.denominator_aggregation}(${denominator})`
+    return `${aggCall(detail.aggregation, detail.source_path.column_name)}/${aggCall(detail.denominator_aggregation, denominator)}`
   }
-  return `${detail.aggregation}(${detail.source_path.column_name})`
+  return aggCall(detail.aggregation, detail.source_path.column_name)
 })
 const formulaMismatch = computed(
   () => !!data.value?.formula && !!expectedFormula.value && data.value.formula !== expectedFormula.value,
 )
 
 const STATUS_LABELS: Record<string, string> = { DRAFT: '草稿', PUBLISHED: '已发布', RETIRED: '已废止' }
-const AGG_LABELS: Record<string, string> = { SUM: '求和', AVG: '平均', COUNT: '计数', MAX: '最大', MIN: '最小' }
+const AGG_LABELS: Record<string, string> = {
+  SUM: '求和',
+  AVG: '平均',
+  COUNT: '计数',
+  COUNT_DISTINCT: '去重计数',
+  MAX: '最大',
+  MIN: '最小',
+}
 const GRAIN_LABELS: Record<string, string> = { YEAR: '年', QUARTER: '季', MONTH: '月', DAY: '日' }
 
 function aggLabel(value?: string) {

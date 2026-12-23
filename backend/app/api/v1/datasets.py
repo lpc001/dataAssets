@@ -532,7 +532,9 @@ def dataset_preview(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"预览失败：{exc.__class__.__name__}") from exc
-    if denominator_column:
+    if indicator.formula:
+        hint = indicator.formula
+    elif denominator_column:
         hint = (
             f"{indicator.aggregation or 'SUM'}({measure.column_name})"
             f"/{denominator_agg or 'SUM'}({denominator_column})"

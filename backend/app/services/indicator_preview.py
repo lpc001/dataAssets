@@ -11,7 +11,14 @@ from app.core.crypto import decrypt_text
 from app.models.datasource import DataSource
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-AGG_FUNCS = {"SUM": "sum", "AVG": "avg", "COUNT": "count", "MAX": "max", "MIN": "min"}
+AGG_FUNCS = {
+    "SUM": "sum",
+    "AVG": "avg",
+    "COUNT": "count",
+    "COUNT_DISTINCT": "count_distinct",
+    "MAX": "max",
+    "MIN": "min",
+}
 GRAIN_UNITS = {"YEAR": "year", "QUARTER": "quarter", "MONTH": "month", "DAY": "day"}
 
 
@@ -19,6 +26,12 @@ def _ident(value: str) -> str:
     if not _IDENT_RE.match(value or ""):
         raise ValueError(f"非法标识符：{value}")
     return f'"{value}"'
+
+
+def _agg_expr(func: str, column: str) -> str:
+    if func == "COUNT_DISTINCT":
+        return f"count(distinct t0.{_ident(column)})"
+    return f"{AGG_FUNCS[func]}(t0.{_ident(column)})"
 
 
 def aggregate_preview(
@@ -56,11 +69,11 @@ def aggregate_preview(
         group_by.append(str(index))
 
     if measure_column and denominator_column:
-        numerator = f"{AGG_FUNCS[aggregation]}(t0.{_ident(measure_column)})"
-        denominator = f"{AGG_FUNCS[denominator_aggregation]}(t0.{_ident(denominator_column)})"
+        numerator = _agg_expr(aggregation, measure_column)
+        denominator = _agg_expr(denominator_aggregation, denominator_column)
         expr = f"(({numerator})::numeric / nullif(({denominator})::numeric, 0))"
     elif measure_column:
-        expr = f"{AGG_FUNCS[aggregation]}(t0.{_ident(measure_column)})"
+        expr = _agg_expr(aggregation, measure_column)
     else:
         expr = "count(t0.*)"
     selects.append(f"{expr} as {_ident('value')}")

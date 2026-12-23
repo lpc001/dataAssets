@@ -45,6 +45,10 @@ DOMAIN_PREFIX = {"mkt": "BM", "svc": "BM"}
 CYCLE_BY_GRAIN = {"YEAR": "年", "QUARTER": "季", "MONTH": "月", "DAY": "日"}
 
 
+def _agg_text(agg: str, column: str) -> str:
+    return f"COUNT(DISTINCT {column})" if agg == "COUNT_DISTINCT" else f"{agg}({column})"
+
+
 def _path(db: Session, column_id: int | None) -> PathOut | None:
     if not column_id:
         return None
@@ -308,10 +312,11 @@ def preview_indicator(
 
     if measure_name and denominator_name:
         measure_hint = (
-            f"{payload.aggregation}({measure_name})/{denominator_agg}({denominator_name})"
+            f"{_agg_text(payload.aggregation, measure_name)}"
+            f"/{_agg_text(denominator_agg, denominator_name)}"
         )
     elif measure_name:
-        measure_hint = f"{payload.aggregation}({measure_name})"
+        measure_hint = _agg_text(payload.aggregation, measure_name)
     else:
         measure_hint = "count(*)"
     hint = f"{measure_hint}" + (f" 按 {', '.join(labels)}" if labels else "")
@@ -375,7 +380,7 @@ def create_indicator(
     code = payload.indicator_code or _next_code(db, domain)
     if db.scalars(select(Indicator).where(Indicator.indicator_code == code)).first():
         raise HTTPException(status_code=409, detail="指标编码已存在")
-    allowed_aggs = {"SUM", "AVG", "COUNT", "MAX", "MIN"}
+    allowed_aggs = {"SUM", "AVG", "COUNT", "COUNT_DISTINCT", "MAX", "MIN"}
     calc_type = (payload.calc_type or "SIMPLE").upper()
     if calc_type not in {"SIMPLE", "RATIO"}:
         raise HTTPException(status_code=400, detail="不支持的计算方式")
@@ -502,7 +507,7 @@ def update_indicator(
         source_column = db.get(AssetColumn, data["source_asset_column_id"])
         if source_column is None:
             raise HTTPException(status_code=400, detail="来源字段不存在")
-    allowed_aggs = {"SUM", "AVG", "COUNT", "MAX", "MIN"}
+    allowed_aggs = {"SUM", "AVG", "COUNT", "COUNT_DISTINCT", "MAX", "MIN"}
     calc_type = (data.get("calc_type") or row.calc_type or "SIMPLE").upper()
     if calc_type not in {"SIMPLE", "RATIO"}:
         raise HTTPException(status_code=400, detail="不支持的计算方式")

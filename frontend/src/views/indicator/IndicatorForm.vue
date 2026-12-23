@@ -46,7 +46,7 @@
             </el-form-item>
             <el-form-item :label="calcType === 'RATIO' ? '分子字段' : '度量字段'">
               <el-select v-model="measureId" style="width: 340px" placeholder="选择主资产上的数值字段" :disabled="!assetId" @change="syncFormulaFromSelection">
-                <el-option v-for="c in numericColumns" :key="c.id" :label="labelOf(mainAssetName, c)" :value="c.id" />
+                <el-option v-for="c in measureOptions" :key="c.id" :label="labelOf(mainAssetName, c)" :value="c.id" />
               </el-select>
             </el-form-item>
             <el-form-item :label="calcType === 'RATIO' ? '分子聚合' : '聚合方式'">
@@ -54,6 +54,7 @@
                 <el-radio-button label="SUM">求和</el-radio-button>
                 <el-radio-button label="AVG">平均</el-radio-button>
                 <el-radio-button label="COUNT">计数</el-radio-button>
+                <el-radio-button label="COUNT_DISTINCT">去重计数</el-radio-button>
                 <el-radio-button label="MAX">最大</el-radio-button>
                 <el-radio-button label="MIN">最小</el-radio-button>
               </el-radio-group>
@@ -61,7 +62,7 @@
             <template v-if="calcType === 'RATIO'">
               <el-form-item label="分母字段">
                 <el-select v-model="denominatorId" style="width: 340px" placeholder="选择主资产上的数值字段" :disabled="!assetId" @change="syncFormulaFromSelection">
-                  <el-option v-for="c in numericColumns" :key="c.id" :label="labelOf(mainAssetName, c)" :value="c.id" />
+                  <el-option v-for="c in denominatorOptions" :key="c.id" :label="labelOf(mainAssetName, c)" :value="c.id" />
                 </el-select>
               </el-form-item>
               <el-form-item label="分母聚合">
@@ -69,6 +70,7 @@
                   <el-radio-button label="SUM">求和</el-radio-button>
                   <el-radio-button label="AVG">平均</el-radio-button>
                   <el-radio-button label="COUNT">计数</el-radio-button>
+                  <el-radio-button label="COUNT_DISTINCT">去重计数</el-radio-button>
                   <el-radio-button label="MAX">最大</el-radio-button>
                   <el-radio-button label="MIN">最小</el-radio-button>
                 </el-radio-group>
@@ -302,17 +304,24 @@ const isTime = (t: string | null) => /date|time/i.test(t || '')
 const isNumeric = (t: string | null) => /int|numeric|decimal|float|double|real|money|number/i.test(t || '')
 
 const numericColumns = computed(() => columns.value.filter((c) => isNumeric(c.data_type)))
+const countAggs = ['COUNT', 'COUNT_DISTINCT']
+const measureOptions = computed(() =>
+  countAggs.includes(aggregation.value) ? columns.value : numericColumns.value,
+)
+const denominatorOptions = computed(() =>
+  countAggs.includes(denominatorAggregation.value) ? columns.value : numericColumns.value,
+)
 const measureColumn = computed(() => columns.value.find((c) => c.id === measureId.value) || null)
 const denominatorColumn = computed(() => columns.value.find((c) => c.id === denominatorId.value) || null)
 const measureWarning = computed(() => {
   const column = measureColumn.value
-  if (column && aggregation.value !== 'COUNT' && !isNumeric(column.data_type)) {
+  if (column && !countAggs.includes(aggregation.value) && !isNumeric(column.data_type)) {
     return `当前度量字段 ${column.column_name} 的数据类型为 ${column.data_type || '未知'}，不适合使用 ${aggregation.value} 聚合，请重新选择度量字段。`
   }
   if (calcType.value === 'RATIO') {
     const denominator = denominatorColumn.value
     if (!denominator) return '比值指标需要选择分母字段。'
-    if (denominatorAggregation.value !== 'COUNT' && !isNumeric(denominator.data_type)) {
+    if (!countAggs.includes(denominatorAggregation.value) && !isNumeric(denominator.data_type)) {
       return `当前分母字段 ${denominator.column_name} 的数据类型为 ${denominator.data_type || '未知'}，不适合使用 ${denominatorAggregation.value} 聚合，请重新选择分母字段。`
     }
   }
@@ -439,6 +448,10 @@ async function onPreview() {
   }
 }
 
+function aggCall(agg: string, column: string) {
+  return agg === 'COUNT_DISTINCT' ? `COUNT(DISTINCT ${column})` : `${agg}(${column})`
+}
+
 function syncFormulaFromSelection() {
   const column = columns.value.find((c) => c.id === measureId.value)
   const denominator = columns.value.find((c) => c.id === denominatorId.value)
@@ -448,10 +461,10 @@ function syncFormulaFromSelection() {
   }
   if (calcType.value === 'RATIO') {
     formula.value = denominator
-      ? `${aggregation.value}(${column.column_name})/${denominatorAggregation.value}(${denominator.column_name})`
+      ? `${aggCall(aggregation.value, column.column_name)}/${aggCall(denominatorAggregation.value, denominator.column_name)}`
       : ''
   } else {
-    formula.value = `${aggregation.value}(${column.column_name})`
+    formula.value = aggCall(aggregation.value, column.column_name)
   }
 }
 

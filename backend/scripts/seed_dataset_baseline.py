@@ -40,8 +40,10 @@ RATIO_OVERRIDES = {
     "WO01010": {"table": "dws_svc_work_order_month", "numerator_column": "not_on_time_count", "denominator_column": "work_order_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
 }
 PENDING_CODES = {
-    "BM02010", "BM03002", "BM05004", "BM06009", "BM07010", "WO01004", "WO01006", "WO01015"
+    "BM02010", "BM03002", "BM05004", "BM06003", "BM06009", "BM07008", "BM07010",
+    "WO01004", "WO01005", "WO01006", "WO01011", "WO01013", "WO01015", "WO01016",
 }
+AGG_OVERRIDES = {"BM06001": "SUM", "BM07001": "SUM", "WO01001": "SUM"}
 CYCLE_MAP = {"月度": "月", "日度": "日", "年度": "年", "季度": "季"}
 SHARED_DIM_TABLES = {
     "dim_bank",
@@ -69,6 +71,8 @@ def _water_dw_url():
 
 def _infer_aggregation(formula: str | None, unit: str | None, indicator_type: str | None) -> str:
     f = (formula or "").upper()
+    if "COUNT(DISTINCT" in f:
+        return "COUNT_DISTINCT"
     if "COUNT(" in f:
         return "COUNT"
     if "AVG(" in f:
@@ -163,6 +167,13 @@ def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_b
             calc_type = "SIMPLE"
             denominator_column = None
             denominator_aggregation = None
+        if code in AGG_OVERRIDES:
+            aggregation_value = AGG_OVERRIDES[code]
+        if calc_type == "SIMPLE" and column is not None:
+            if aggregation_value == "COUNT_DISTINCT":
+                formula_value = f"COUNT(DISTINCT {column.column_name})"
+            else:
+                formula_value = f"{aggregation_value}({column.column_name})"
         obj = db.scalar(select(Indicator).where(Indicator.indicator_code == code))
         if obj is None:
             obj = Indicator(
