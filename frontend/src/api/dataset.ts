@@ -147,6 +147,8 @@ export interface DatasetOptionIndicator {
   status: string | null
   caliber_id: number | null
   source_type: string | null
+  caliber_code: string | null
+  caliber_name: string | null
 }
 
 export interface DatasetOptionCaliber {

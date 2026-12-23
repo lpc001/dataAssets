@@ -253,7 +253,13 @@ const indicatorItems = computed(() =>
     return {
       id: indicator.id,
       label: indicator.indicator_name,
-      sublabel: [indicator.indicator_code, indicator.unit].filter(Boolean).join(' · '),
+      sublabel: [
+        indicator.indicator_code,
+        indicator.unit,
+        indicator.caliber_name ? `口径：${indicator.caliber_name}` : '未关联口径',
+      ]
+        .filter(Boolean)
+        .join(' · '),
       groupLabel: indicator.source_type === 'IMPORT' ? group : `${group}（演示/自建）`,
     }
   }),

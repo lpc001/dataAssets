@@ -163,31 +163,83 @@
                 </el-table-column>
               </el-table>
             </el-tab-pane>
-            <el-tab-pane :label="`指标（${detail.indicators.length}）`" name="indicators">
-              <el-table :data="detail.indicators" size="small" max-height="360">
-                <el-table-column label="指标编码" width="110">
+            <el-tab-pane :label="`指标与口径（${detail.indicators.length}/${detail.calibers.length}）`" name="indicators">
+              <div class="relation-summary">
+                <span>指标 <b>{{ detail.indicators.length }}</b></span>
+                <span class="ok">已关联口径 <b>{{ linkedIndicatorCount }}</b></span>
+                <span v-if="unlinkedIndicators.length" class="warn">
+                  未关联口径 <b>{{ unlinkedIndicators.length }}</b>
+                </span>
+                <span v-if="unincludedIndicators.length" class="warn">
+                  口径未纳入 <b>{{ unincludedIndicators.length }}</b>
+                </span>
+                <span>口径 <b>{{ detail.calibers.length }}</b></span>
+                <span class="ok">被指标引用 <b>{{ usedCaliberCount }}</b></span>
+                <span v-if="unusedCalibers.length" class="warn">
+                  未被引用 <b>{{ unusedCalibers.length }}</b>
+                </span>
+              </div>
+
+              <div class="section-label">指标 → 关联口径</div>
+              <el-table :data="detail.indicators" size="small" max-height="260">
+                <el-table-column label="指标编码" width="105">
                   <template #default="{ row }"><span class="mono">{{ row.indicator_code }}</span></template>
                 </el-table-column>
-                <el-table-column prop="indicator_name" label="指标名称" min-width="160" />
-                <el-table-column prop="theme" label="主题" width="100" />
-                <el-table-column prop="unit" label="单位" width="70" />
-                <el-table-column label="状态" width="86">
+                <el-table-column prop="indicator_name" label="指标名称" min-width="145" />
+                <el-table-column label="关联口径" min-width="195">
+                  <template #default="{ row }">
+                    <template v-if="row.caliber_id && caliberById.get(row.caliber_id)">
+                      <el-tag size="small" effect="plain">{{ caliberById.get(row.caliber_id)?.caliber_name }}</el-tag>
+                      <span class="caliber-code">{{ caliberById.get(row.caliber_id)?.caliber_code }}</span>
+                    </template>
+                    <el-tag v-else-if="row.caliber_id" size="small" type="warning" effect="plain">
+                      口径未纳入数据集
+                    </el-tag>
+                    <el-tag v-else size="small" type="info" effect="plain">未关联口径</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="状态" width="80">
                   <template #default="{ row }">
                     <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
                   </template>
                 </el-table-column>
               </el-table>
-            </el-tab-pane>
-            <el-tab-pane :label="`口径（${detail.calibers.length}）`" name="calibers">
-              <el-table :data="detail.calibers" size="small" max-height="360">
-                <el-table-column label="口径编码" width="180">
+
+              <div class="section-label">口径 → 引用指标</div>
+              <el-table :data="detail.calibers" size="small" max-height="240" empty-text="暂无口径">
+                <el-table-column label="口径编码" width="165">
                   <template #default="{ row }"><span class="mono">{{ row.caliber_code }}</span></template>
                 </el-table-column>
-                <el-table-column prop="caliber_name" label="口径名称" min-width="160" />
-                <el-table-column prop="caliber_kind" label="类别" width="100" />
-                <el-table-column prop="apply_layer" label="适用层" width="90" />
-                <el-table-column prop="value_type" label="取值类型" width="90" />
+                <el-table-column prop="caliber_name" label="口径名称" min-width="145" />
+                <el-table-column label="类别" width="85">
+                  <template #default="{ row }">{{ caliberKindLabel(row.caliber_kind) }}</template>
+                </el-table-column>
+                <el-table-column label="引用指标" min-width="220">
+                  <template #default="{ row }">
+                    <div v-if="indicatorsForCaliber(row.caliber_id).length" class="use-tags">
+                      <el-tag
+                        v-for="item in indicatorsForCaliber(row.caliber_id)"
+                        :key="item.indicator_id"
+                        size="small"
+                        type="info"
+                        effect="plain"
+                      >
+                        {{ item.indicator_code }} {{ item.indicator_name }}
+                      </el-tag>
+                    </div>
+                    <span v-else class="muted">未被数据集内指标引用</span>
+                  </template>
+                </el-table-column>
               </el-table>
+
+              <div v-if="unlinkedIndicators.length || unusedCalibers.length" class="relation-note">
+                <div v-if="unlinkedIndicators.length">
+                  未关联口径的指标：{{ unlinkedIndicators.map((i) => i.indicator_code).join('、') }}
+                </div>
+                <div v-if="unusedCalibers.length">
+                  未被指标引用的口径：{{ unusedCalibers.map((c) => c.caliber_code).join('、') }}
+                </div>
+              </div>
             </el-tab-pane>
             <el-tab-pane label="数据预览" name="preview">
               <div v-loading="previewFieldsLoading" class="preview-pane">
@@ -368,6 +420,48 @@ const previewCategoryFields = computed(() =>
 const previewTimeFields = computed(() =>
   (previewMeta.value?.fields ?? []).filter((f) => f.dimension_type === 'TIME'),
 )
+const caliberById = computed(
+  () => new Map((detail.value?.calibers ?? []).map((caliber) => [caliber.caliber_id, caliber])),
+)
+const linkedIndicatorCount = computed(
+  () =>
+    (detail.value?.indicators ?? []).filter(
+      (indicator) => indicator.caliber_id && caliberById.value.has(indicator.caliber_id),
+    ).length,
+)
+const unlinkedIndicators = computed(
+  () => (detail.value?.indicators ?? []).filter((indicator) => !indicator.caliber_id),
+)
+const unincludedIndicators = computed(
+  () =>
+    (detail.value?.indicators ?? []).filter(
+      (indicator) => indicator.caliber_id && !caliberById.value.has(indicator.caliber_id),
+    ),
+)
+const usedCaliberCount = computed(
+  () =>
+    (detail.value?.calibers ?? []).filter((caliber) =>
+      (detail.value?.indicators ?? []).some((indicator) => indicator.caliber_id === caliber.caliber_id),
+    ).length,
+)
+const unusedCalibers = computed(
+  () =>
+    (detail.value?.calibers ?? []).filter(
+      (caliber) =>
+        !(detail.value?.indicators ?? []).some((indicator) => indicator.caliber_id === caliber.caliber_id),
+    ),
+)
+
+function indicatorsForCaliber(caliberId: number) {
+  return (detail.value?.indicators ?? []).filter((indicator) => indicator.caliber_id === caliberId)
+}
+
+function caliberKindLabel(kind: string | null) {
+  if (kind === 'ENUM') return '枚举'
+  if (kind === 'SLA') return '时限/SLA'
+  if (kind === 'INDICATOR') return '指标'
+  return kind || '—'
+}
 
 function statusLabel(status: string | null) {
   return STATUS_LABELS[status || ''] || status || '—'
@@ -702,6 +796,57 @@ onMounted(async () => {
 }
 .detail-tabs {
   margin-top: 4px;
+}
+.relation-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  background: #f7f9fc;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+.relation-summary b {
+  color: var(--color-text);
+  font-family: var(--num);
+  font-size: 14px;
+}
+.relation-summary .ok b {
+  color: #18a058;
+}
+.relation-summary .warn b {
+  color: #e6a23c;
+}
+.section-label {
+  margin: 12px 0 6px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.caliber-code {
+  margin-left: 6px;
+  color: var(--color-text-tertiary, #8a95a8);
+  font-size: 11px;
+  font-family: Consolas, 'Courier New', monospace;
+}
+.use-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.relation-note {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: #fff8eb;
+  border: 1px solid #f3d19e;
+  border-radius: 6px;
+  color: #a86b1f;
+  font-size: 12px;
+  line-height: 1.7;
 }
 .preview-pane {
   min-height: 260px;

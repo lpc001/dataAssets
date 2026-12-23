@@ -250,6 +250,30 @@ def _publish_issues(db: Session, ds: Dataset) -> list[DatasetCheckIssue]:
         issues.append(
             DatasetCheckIssue(rule_code="D08", severity="WARN", message=f"{len(missing_calibers)} 项指标未关联口径：{names}{suffix}")
         )
+    indicator_caliber_ids = {i.caliber_id for i in indicators if i.caliber_id}
+    dataset_caliber_ids = {c.caliber_id for c in calibers}
+    indicator_calibers_not_in_dataset = [i for i in indicators if i.caliber_id and i.caliber_id not in dataset_caliber_ids]
+    if indicator_calibers_not_in_dataset:
+        names = "、".join(i.indicator_code for i in indicator_calibers_not_in_dataset[:5])
+        suffix = "等" if len(indicator_calibers_not_in_dataset) > 5 else ""
+        issues.append(
+            DatasetCheckIssue(
+                rule_code="D13",
+                severity="WARN",
+                message=f"{len(indicator_calibers_not_in_dataset)} 项指标引用的口径尚未加入数据集：{names}{suffix}",
+            )
+        )
+    unused_calibers = [c for c in calibers if c.caliber_id not in indicator_caliber_ids]
+    if unused_calibers:
+        names = "、".join(c.caliber_code for c in unused_calibers[:5])
+        suffix = "等" if len(unused_calibers) > 5 else ""
+        issues.append(
+            DatasetCheckIssue(
+                rule_code="D14",
+                severity="WARN",
+                message=f"{len(unused_calibers)} 条数据集口径未被指标引用：{names}{suffix}",
+            )
+        )
     draft_indicators = [i for i in indicators if i.status == "DRAFT"]
     if draft_indicators:
         issues.append(DatasetCheckIssue(rule_code="D09", severity="WARN", message=f"{len(draft_indicators)} 项指标仍为草稿状态"))
@@ -431,6 +455,7 @@ def dataset_form_options(
     calibers = db.scalars(
         select(Caliber).where(Caliber.status != "RETIRED").order_by(Caliber.caliber_code)
     ).all()
+    caliber_by_id = {c.id: c for c in calibers}
     return DatasetFormOptions(
         assets=[
             DatasetOptionAsset(
@@ -454,6 +479,8 @@ def dataset_form_options(
                 status=indicator.status,
                 caliber_id=indicator.caliber_id,
                 source_type=indicator.source_type,
+                caliber_code=caliber_by_id[indicator.caliber_id].caliber_code if indicator.caliber_id in caliber_by_id else None,
+                caliber_name=caliber_by_id[indicator.caliber_id].caliber_name if indicator.caliber_id in caliber_by_id else None,
             )
             for indicator in indicators
         ],

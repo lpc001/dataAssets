@@ -55,6 +55,8 @@ class DatasetOptionIndicator(BaseModel):
     status: str | None = None
     caliber_id: int | None = None
     source_type: str | None = None
+    caliber_code: str | None = None
+    caliber_name: str | None = None
 
 
 class DatasetOptionCaliber(BaseModel):
