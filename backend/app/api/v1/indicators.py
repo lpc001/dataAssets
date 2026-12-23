@@ -171,8 +171,11 @@ def _to_out(db: Session, indicator: Indicator, rules: set[str]) -> IndicatorOut:
         carry_path=_path(db, indicator.carry_asset_column_id),
         aggregation=indicator.aggregation or "SUM",
         calc_type=indicator.calc_type or "SIMPLE",
+        source_filter=indicator.source_filter,
         denominator_asset_column_id=indicator.denominator_asset_column_id,
         denominator_aggregation=indicator.denominator_aggregation,
+        denominator_filter=indicator.denominator_filter,
+        ratio_divisor=indicator.ratio_divisor,
         denominator_path=_path(db, indicator.denominator_asset_column_id),
         dimensions=_dimensions_out(db, indicator.id),
         joins=_joins_out(db, indicator.id),
@@ -259,9 +262,17 @@ def preview_indicator(
             raise HTTPException(status_code=400, detail="度量字段必须来自主资产")
         measure_name = measure.column_name
 
+    calc_type = (
+        payload.calc_type
+        or ("RATIO" if payload.denominator_asset_column_id else "SIMPLE")
+    ).upper()
+    if calc_type not in {"SIMPLE", "RATIO", "SHARE"}:
+        raise HTTPException(status_code=400, detail="不支持的计算方式")
     denominator_name = None
     denominator_agg = payload.denominator_aggregation or "SUM"
-    if payload.denominator_asset_column_id:
+    if calc_type == "RATIO":
+        if not payload.denominator_asset_column_id:
+            raise HTTPException(status_code=400, detail="比值指标必须选择分母字段")
         denominator = db.get(AssetColumn, payload.denominator_asset_column_id)
         if denominator is None or denominator.asset_id != asset.id:
             raise HTTPException(status_code=400, detail="分母字段必须来自主资产")
@@ -304,19 +315,33 @@ def preview_indicator(
             limit=20,
             denominator_column=denominator_name,
             denominator_aggregation=denominator_agg,
+            source_filter=payload.source_filter,
+            denominator_filter=payload.denominator_filter,
+            ratio_divisor=payload.ratio_divisor or 1.0,
+            share=calc_type == "SHARE",
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"预览失败：{exc.__class__.__name__}") from exc
 
-    if measure_name and denominator_name:
+    def _filtered(text: str, condition: str | None) -> str:
+        return f"{text} WHERE {condition}" if condition else text
+
+    if calc_type == "SHARE" and measure_name:
         measure_hint = (
-            f"{_agg_text(payload.aggregation, measure_name)}"
-            f"/{_agg_text(denominator_agg, denominator_name)}"
+            f"{_filtered(_agg_text(payload.aggregation, measure_name), payload.source_filter)}"
+            " / TOTAL"
+        )
+    elif measure_name and denominator_name:
+        measure_hint = (
+            f"{_filtered(_agg_text(payload.aggregation, measure_name), payload.source_filter)}"
+            f"/{_filtered(_agg_text(denominator_agg, denominator_name), payload.denominator_filter)}"
         )
     elif measure_name:
-        measure_hint = _agg_text(payload.aggregation, measure_name)
+        measure_hint = _filtered(
+            _agg_text(payload.aggregation, measure_name), payload.source_filter
+        )
     else:
         measure_hint = "count(*)"
     hint = f"{measure_hint}" + (f" 按 {', '.join(labels)}" if labels else "")
@@ -382,7 +407,7 @@ def create_indicator(
         raise HTTPException(status_code=409, detail="指标编码已存在")
     allowed_aggs = {"SUM", "AVG", "COUNT", "COUNT_DISTINCT", "MAX", "MIN"}
     calc_type = (payload.calc_type or "SIMPLE").upper()
-    if calc_type not in {"SIMPLE", "RATIO"}:
+    if calc_type not in {"SIMPLE", "RATIO", "SHARE"}:
         raise HTTPException(status_code=400, detail="不支持的计算方式")
     data = payload.model_dump(
         exclude={"indicator_code", "domain_code", "owner_name", "dimensions", "joins"}
@@ -398,11 +423,17 @@ def create_indicator(
         denominator = db.get(AssetColumn, denominator_id)
         if denominator is None or denominator.asset_id != column_asset_id:
             raise HTTPException(status_code=400, detail="分母字段必须与分子字段来自同一来源资产")
+        divisor = payload.ratio_divisor if payload.ratio_divisor is not None else 1.0
+        if divisor <= 0:
+            raise HTTPException(status_code=400, detail="换算除数必须大于 0")
         data["denominator_asset_column_id"] = denominator_id
         data["denominator_aggregation"] = denominator_agg
+        data["ratio_divisor"] = divisor
     else:
         data["denominator_asset_column_id"] = None
         data["denominator_aggregation"] = None
+        data["denominator_filter"] = None
+        data["ratio_divisor"] = 1.0
     row = Indicator(
         **data,
         indicator_code=code,
@@ -509,7 +540,7 @@ def update_indicator(
             raise HTTPException(status_code=400, detail="来源字段不存在")
     allowed_aggs = {"SUM", "AVG", "COUNT", "COUNT_DISTINCT", "MAX", "MIN"}
     calc_type = (data.get("calc_type") or row.calc_type or "SIMPLE").upper()
-    if calc_type not in {"SIMPLE", "RATIO"}:
+    if calc_type not in {"SIMPLE", "RATIO", "SHARE"}:
         raise HTTPException(status_code=400, detail="不支持的计算方式")
     data["calc_type"] = calc_type
     if calc_type == "RATIO":
@@ -523,11 +554,17 @@ def update_indicator(
             raise HTTPException(status_code=400, detail="不支持的分母聚合方式")
         if source_column is None or denominator is None or denominator.asset_id != source_column.asset_id:
             raise HTTPException(status_code=400, detail="分母字段必须与分子字段来自同一来源资产")
+        divisor = data.get("ratio_divisor", row.ratio_divisor) or 1.0
+        if divisor <= 0:
+            raise HTTPException(status_code=400, detail="换算除数必须大于 0")
         data["denominator_asset_column_id"] = denominator_id
         data["denominator_aggregation"] = denominator_agg
+        data["ratio_divisor"] = divisor
     else:
         data["denominator_asset_column_id"] = None
         data["denominator_aggregation"] = None
+        data["denominator_filter"] = None
+        data["ratio_divisor"] = 1.0
     if dimensions is not None or joins is not None:
         from sqlalchemy import delete as sql_delete
 

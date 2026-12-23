@@ -42,14 +42,15 @@
               <el-radio-group v-model="calcType" @change="syncFormulaFromSelection">
                 <el-radio-button label="SIMPLE">单值聚合</el-radio-button>
                 <el-radio-button label="RATIO">比值（分子 / 分母）</el-radio-button>
+                <el-radio-button label="SHARE">分组占比</el-radio-button>
               </el-radio-group>
             </el-form-item>
-            <el-form-item :label="calcType === 'RATIO' ? '分子字段' : '度量字段'">
+            <el-form-item :label="calcType === 'RATIO' ? '分子字段' : calcType === 'SHARE' ? '统计字段' : '度量字段'">
               <el-select v-model="measureId" style="width: 340px" placeholder="选择主资产上的数值字段" :disabled="!assetId" @change="syncFormulaFromSelection">
                 <el-option v-for="c in measureOptions" :key="c.id" :label="labelOf(mainAssetName, c)" :value="c.id" />
               </el-select>
             </el-form-item>
-            <el-form-item :label="calcType === 'RATIO' ? '分子聚合' : '聚合方式'">
+            <el-form-item :label="calcType === 'RATIO' ? '分子聚合' : calcType === 'SHARE' ? '统计聚合' : '聚合方式'">
               <el-radio-group v-model="aggregation" @change="syncFormulaFromSelection">
                 <el-radio-button label="SUM">求和</el-radio-button>
                 <el-radio-button label="AVG">平均</el-radio-button>
@@ -58,6 +59,14 @@
                 <el-radio-button label="MAX">最大</el-radio-button>
                 <el-radio-button label="MIN">最小</el-radio-button>
               </el-radio-group>
+            </el-form-item>
+            <el-form-item :label="calcType === 'RATIO' ? '分子过滤条件' : '过滤条件'">
+              <el-input
+                v-model="sourceFilter"
+                placeholder="可选，如 bill_status = '已结清'"
+                style="max-width: 520px"
+                @input="syncFormulaFromSelection"
+              />
             </el-form-item>
             <template v-if="calcType === 'RATIO'">
               <el-form-item label="分母字段">
@@ -75,7 +84,22 @@
                   <el-radio-button label="MIN">最小</el-radio-button>
                 </el-radio-group>
               </el-form-item>
+              <el-form-item label="分母过滤条件">
+                <el-input
+                  v-model="denominatorFilter"
+                  placeholder="可选，如 work_order_status = '已办结'"
+                  style="max-width: 520px"
+                  @input="syncFormulaFromSelection"
+                />
+              </el-form-item>
+              <el-form-item label="换算除数">
+                <el-input-number v-model="ratioDivisor" :min="0.000001" :step="1" controls-position="right" @change="syncFormulaFromSelection" />
+                <span class="hint">如秒转分钟填 60；不换算填 1</span>
+              </el-form-item>
             </template>
+            <div v-if="calcType === 'SHARE'" class="hint" style="margin: 0 0 12px 90px">
+              分组占比按维度分组计算每组占全部的比例；预览时请选择分组字段（如工单类型）。
+            </div>
             <el-alert
               v-if="measureWarning"
               type="warning"
@@ -248,9 +272,12 @@ const domainCode = ref('')
 const assetId = ref<number | null>(null)
 const measureId = ref<number | null>(null)
 const aggregation = ref('SUM')
-const calcType = ref<'SIMPLE' | 'RATIO'>('SIMPLE')
+const calcType = ref<'SIMPLE' | 'RATIO' | 'SHARE'>('SIMPLE')
+const sourceFilter = ref('')
 const denominatorId = ref<number | null>(null)
 const denominatorAggregation = ref('SUM')
+const denominatorFilter = ref('')
+const ratioDivisor = ref(1)
 const categoryIds = ref<number[]>([])
 const timeColumnId = ref<number | null>(null)
 const timeGrain = ref('MONTH')
@@ -352,7 +379,10 @@ function labelOf(assetName: string, column: AssetColumn) {
 async function onDomainChange() {
   assetId.value = null
   measureId.value = null
+  sourceFilter.value = ''
   denominatorId.value = null
+  denominatorFilter.value = ''
+  ratioDivisor.value = 1
   columns.value = []
   joins.value = []
   formula.value = ''
@@ -363,7 +393,10 @@ async function onDomainChange() {
 
 async function onAssetChange() {
   measureId.value = null
+  sourceFilter.value = ''
   denominatorId.value = null
+  denominatorFilter.value = ''
+  ratioDivisor.value = 1
   categoryIds.value = []
   timeColumnId.value = null
   joins.value = []
@@ -438,8 +471,12 @@ async function onPreview() {
       asset_id: assetId.value,
       measure_asset_column_id: measureId.value,
       aggregation: aggregation.value,
+      calc_type: calcType.value,
+      source_filter: sourceFilter.value || null,
       denominator_asset_column_id: calcType.value === 'RATIO' ? denominatorId.value : null,
       denominator_aggregation: calcType.value === 'RATIO' ? denominatorAggregation.value : null,
+      denominator_filter: calcType.value === 'RATIO' ? denominatorFilter.value || null : null,
+      ratio_divisor: calcType.value === 'RATIO' ? ratioDivisor.value : 1,
       dimensions: buildDimensions(),
       joins: buildJoins(),
     })
@@ -452,6 +489,11 @@ function aggCall(agg: string, column: string) {
   return agg === 'COUNT_DISTINCT' ? `COUNT(DISTINCT ${column})` : `${agg}(${column})`
 }
 
+function aggExpr(agg: string, column: string, filter: string) {
+  const base = aggCall(agg, column)
+  return filter.trim() ? `${base} WHERE ${filter.trim()}` : base
+}
+
 function syncFormulaFromSelection() {
   const column = columns.value.find((c) => c.id === measureId.value)
   const denominator = columns.value.find((c) => c.id === denominatorId.value)
@@ -459,13 +501,21 @@ function syncFormulaFromSelection() {
     formula.value = ''
     return
   }
-  if (calcType.value === 'RATIO') {
-    formula.value = denominator
-      ? `${aggCall(aggregation.value, column.column_name)}/${aggCall(denominatorAggregation.value, denominator.column_name)}`
-      : ''
-  } else {
-    formula.value = aggCall(aggregation.value, column.column_name)
+  if (calcType.value === 'SHARE') {
+    formula.value = `${aggExpr(aggregation.value, column.column_name, sourceFilter.value)} / TOTAL`
+    return
   }
+  if (calcType.value === 'RATIO') {
+    if (!denominator) {
+      formula.value = ''
+      return
+    }
+    let text = `${aggExpr(aggregation.value, column.column_name, sourceFilter.value)}/${aggExpr(denominatorAggregation.value, denominator.column_name, denominatorFilter.value)}`
+    if (Number(ratioDivisor.value) !== 1) text += `/${ratioDivisor.value}`
+    formula.value = text
+    return
+  }
+  formula.value = aggExpr(aggregation.value, column.column_name, sourceFilter.value)
 }
 
 async function loadIndicatorForEdit(id: number) {
@@ -478,9 +528,12 @@ async function loadIndicatorForEdit(id: number) {
   cycle.value = detail.cycle || '月'
   ownerName.value = detail.owner_name || ''
   domainCode.value = detail.domain_code || ''
-  calcType.value = (detail.calc_type as 'SIMPLE' | 'RATIO') || 'SIMPLE'
+  calcType.value = (detail.calc_type as 'SIMPLE' | 'RATIO' | 'SHARE') || 'SIMPLE'
+  sourceFilter.value = detail.source_filter || ''
   denominatorId.value = detail.denominator_asset_column_id || null
   denominatorAggregation.value = detail.denominator_aggregation || 'SUM'
+  denominatorFilter.value = detail.denominator_filter || ''
+  ratioDivisor.value = detail.ratio_divisor || 1
 
   if (domainCode.value) {
     const res = await listAssets({ domain_code: domainCode.value, status: 'PUBLISHED', page_size: 200 })
@@ -540,8 +593,11 @@ async function onSubmit() {
       source_asset_column_id: measureId.value,
       aggregation: aggregation.value,
       calc_type: calcType.value,
+      source_filter: sourceFilter.value || null,
       denominator_asset_column_id: calcType.value === 'RATIO' ? denominatorId.value : null,
       denominator_aggregation: calcType.value === 'RATIO' ? denominatorAggregation.value : null,
+      denominator_filter: calcType.value === 'RATIO' ? denominatorFilter.value || null : null,
+      ratio_divisor: calcType.value === 'RATIO' ? ratioDivisor.value : 1,
       dimensions: buildDimensions(),
       joins: buildJoins(),
       unit: unit.value,

@@ -17,9 +17,9 @@ from app.models.resource_column import ResourceColumn as _RC  # noqa: F401
 from app.models.resource_column import ResourceColumn
 
 CODE_RE = re.compile(r"^[A-Z]{2}\d{5}$")
-FORMULA_RE = re.compile(r"^[A-Za-z0-9_.+\-*/()%<>= ,]+$")
+FORMULA_RE = re.compile(r"^[\w\s,.'\"<>=!()%+\-*/]+$", re.UNICODE)
 NUMERIC_HINTS = ("int", "numeric", "decimal", "float", "double", "real", "money", "number")
-ALLOWED_UNITS = {"%", "元", "m³", "户", "个", "次", "小时", "分钟", "秒", "户/月", "元/m³"}
+ALLOWED_UNITS = {"%", "元", "m³", "户", "个", "只", "次", "小时", "分钟", "秒", "户/月", "元/m³"}
 
 REQUIRED_FIELDS = [
     ("indicator_code", "指标编码"),
@@ -103,7 +103,7 @@ def validate_indicator(db: Session, indicator: Indicator, enabled: set[str] | No
     if on("R05") and indicator.formula:
         if not FORMULA_RE.match(indicator.formula.strip()):
             issues.append(
-                _issue("R05", "公式可解析", "BLOCK", "公式含中文或非法字符，需用字段名与运算符表达")
+                _issue("R05", "公式可解析", "BLOCK", "公式含非法字符（禁止分号、注释或 SQL 关键字）")
             )
 
     if on("R07") and indicator.indicator_name:

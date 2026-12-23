@@ -20,6 +20,10 @@ AGG_FUNCS = {
     "MIN": "min",
 }
 GRAIN_UNITS = {"YEAR": "year", "QUARTER": "quarter", "MONTH": "month", "DAY": "day"}
+_FILTER_BANNED = re.compile(
+    r"(;|--|/\*|\*/|\b(select|union|drop|insert|update|delete|alter|create|truncate|grant|revoke)\b)",
+    re.IGNORECASE,
+)
 
 
 def _ident(value: str) -> str:
@@ -28,10 +32,25 @@ def _ident(value: str) -> str:
     return f'"{value}"'
 
 
-def _agg_expr(func: str, column: str) -> str:
+def _clean_filter(value: str | None) -> str | None:
+    if not value or not value.strip():
+        return None
+    condition = value.strip()
+    if len(condition) > 500:
+        raise ValueError("过滤条件过长")
+    if _FILTER_BANNED.search(condition):
+        raise ValueError("过滤条件包含不允许的内容")
+    return condition
+
+
+def _agg_expr(func: str, column: str, filter_sql: str | None = None) -> str:
     if func == "COUNT_DISTINCT":
-        return f"count(distinct t0.{_ident(column)})"
-    return f"{AGG_FUNCS[func]}(t0.{_ident(column)})"
+        expr = f"count(distinct t0.{_ident(column)})"
+    else:
+        expr = f"{AGG_FUNCS[func]}(t0.{_ident(column)})"
+    if filter_sql:
+        expr = f"{expr} filter (where {filter_sql})"
+    return expr
 
 
 def aggregate_preview(
@@ -45,6 +64,10 @@ def aggregate_preview(
     limit: int = 20,
     denominator_column: str | None = None,
     denominator_aggregation: str = "SUM",
+    source_filter: str | None = None,
+    denominator_filter: str | None = None,
+    ratio_divisor: float = 1.0,
+    share: bool = False,
 ) -> tuple[list[str], list[list]]:
     if aggregation not in AGG_FUNCS:
         raise ValueError("不支持的聚合方式")
@@ -52,6 +75,14 @@ def aggregate_preview(
         raise ValueError("不支持的分母聚合方式")
     if denominator_column and not measure_column:
         raise ValueError("比值指标必须选择分子字段和分母字段")
+    if share and not measure_column:
+        raise ValueError("分组占比指标必须选择统计字段")
+    source_filter = _clean_filter(source_filter)
+    denominator_filter = _clean_filter(denominator_filter)
+    if ratio_divisor is None:
+        ratio_divisor = 1.0
+    if float(ratio_divisor) <= 0:
+        raise ValueError("换算除数必须大于 0")
 
     selects: list[str] = []
     group_by: list[str] = []
@@ -68,12 +99,19 @@ def aggregate_preview(
             selects.append(f"{ref} as {alias}")
         group_by.append(str(index))
 
-    if measure_column and denominator_column:
-        numerator = _agg_expr(aggregation, measure_column)
-        denominator = _agg_expr(denominator_aggregation, denominator_column)
+    if share:
+        base = _agg_expr(aggregation, measure_column, source_filter)
+        expr = f"(({base})::numeric / nullif(sum({base}) over (), 0))"
+    elif measure_column and denominator_column:
+        numerator = _agg_expr(aggregation, measure_column, source_filter)
+        denominator = _agg_expr(
+            denominator_aggregation, denominator_column, denominator_filter
+        )
         expr = f"(({numerator})::numeric / nullif(({denominator})::numeric, 0))"
+        if float(ratio_divisor) != 1.0:
+            expr = f"(({expr}) / {float(ratio_divisor)!r})"
     elif measure_column:
-        expr = _agg_expr(aggregation, measure_column)
+        expr = _agg_expr(aggregation, measure_column, source_filter)
     else:
         expr = "count(t0.*)"
     selects.append(f"{expr} as {_ident('value')}")

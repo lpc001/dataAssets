@@ -56,8 +56,12 @@ class AggregatePreviewIn(BaseModel):
     asset_id: int
     measure_asset_column_id: int | None = None
     aggregation: str = "SUM"
+    calc_type: str = "SIMPLE"
+    source_filter: str | None = None
     denominator_asset_column_id: int | None = None
     denominator_aggregation: str | None = None
+    denominator_filter: str | None = None
+    ratio_divisor: float | None = 1.0
     dimensions: list[DimensionIn] = []
     joins: list[JoinIn] = []
 
@@ -82,8 +86,11 @@ class IndicatorCreate(BaseModel):
     source_asset_column_id: int
     aggregation: str = "SUM"
     calc_type: str = "SIMPLE"
+    source_filter: str | None = None
     denominator_asset_column_id: int | None = None
     denominator_aggregation: str | None = None
+    denominator_filter: str | None = None
+    ratio_divisor: float | None = None
     dimensions: list[DimensionIn] = []
     joins: list[JoinIn] = []
     carry_asset_column_id: int | None = None
@@ -109,8 +116,11 @@ class IndicatorUpdate(BaseModel):
     owner_name: str | None = None
     aggregation: str | None = None
     calc_type: str | None = None
+    source_filter: str | None = None
     denominator_asset_column_id: int | None = None
     denominator_aggregation: str | None = None
+    denominator_filter: str | None = None
+    ratio_divisor: float | None = None
     dimensions: list[DimensionIn] | None = None
     joins: list[JoinIn] | None = None
 
@@ -126,8 +136,11 @@ class IndicatorOut(BaseModel):
     owner_name: str | None
     aggregation: str = "SUM"
     calc_type: str = "SIMPLE"
+    source_filter: str | None = None
     denominator_asset_column_id: int | None = None
     denominator_aggregation: str | None = None
+    denominator_filter: str | None = None
+    ratio_divisor: float | None = None
     denominator_path: PathOut | None = None
     dimensions: list[DimensionOut] = []
     joins: list[JoinOut] = []

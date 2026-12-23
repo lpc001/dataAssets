@@ -77,7 +77,7 @@ def test_create_and_publish_indicator(client, db_session):
 def test_formula_block_prevents_publish(client, db_session):
     column = _seed_column(db_session)
     created = client.post(
-        "/api/v1/indicators", json=_payload(column.id, formula="实收/应收")
+        "/api/v1/indicators", json=_payload(column.id, formula="SUM(x); DROP TABLE y")
     ).json()
     codes = {i["rule_code"] for i in created["issues"] if i["severity"] == "BLOCK"}
     assert "R05" in codes

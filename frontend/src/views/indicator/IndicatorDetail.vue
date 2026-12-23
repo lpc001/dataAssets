@@ -163,15 +163,24 @@ function aggCall(agg: string, column: string) {
   return agg === 'COUNT_DISTINCT' ? `COUNT(DISTINCT ${column})` : `${agg}(${column})`
 }
 
+function aggExpr(agg: string, column: string, filter: string | null) {
+  const base = aggCall(agg, column)
+  return filter && filter.trim() ? `${base} WHERE ${filter.trim()}` : base
+}
+
 const expectedFormula = computed(() => {
   const detail = data.value
   if (!detail?.source_path?.column_name || !detail.aggregation) return ''
+  const numerator = aggExpr(detail.aggregation, detail.source_path.column_name, detail.source_filter)
+  if (detail.calc_type === 'SHARE') return `${numerator} / TOTAL`
   if (detail.calc_type === 'RATIO') {
     const denominator = detail.denominator_path?.column_name
     if (!denominator || !detail.denominator_aggregation) return ''
-    return `${aggCall(detail.aggregation, detail.source_path.column_name)}/${aggCall(detail.denominator_aggregation, denominator)}`
+    let text = `${numerator}/${aggExpr(detail.denominator_aggregation, denominator, detail.denominator_filter)}`
+    if (detail.ratio_divisor && Number(detail.ratio_divisor) !== 1) text += `/${detail.ratio_divisor}`
+    return text
   }
-  return aggCall(detail.aggregation, detail.source_path.column_name)
+  return numerator
 })
 const formulaMismatch = computed(
   () => !!data.value?.formula && !!expectedFormula.value && data.value.formula !== expectedFormula.value,
@@ -243,8 +252,12 @@ async function onPreview() {
       asset_id: source.asset_id,
       measure_asset_column_id: source.asset_column_id,
       aggregation: detail.aggregation,
+      calc_type: detail.calc_type,
+      source_filter: detail.source_filter,
       denominator_asset_column_id: detail.calc_type === 'RATIO' ? detail.denominator_asset_column_id : null,
       denominator_aggregation: detail.calc_type === 'RATIO' ? detail.denominator_aggregation : null,
+      denominator_filter: detail.calc_type === 'RATIO' ? detail.denominator_filter : null,
+      ratio_divisor: detail.calc_type === 'RATIO' ? detail.ratio_divisor : 1,
       dimensions: detail.dimensions.map((d) => ({
         asset_column_id: d.asset_column_id,
         time_grain: d.time_grain,

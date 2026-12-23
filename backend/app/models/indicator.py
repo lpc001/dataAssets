@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, Float, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, BigIntPK
@@ -28,7 +28,16 @@ class Indicator(Base):
         String(16), nullable=False, default="SUM", comment="聚合方式（SUM/AVG/COUNT/COUNT_DISTINCT/MAX/MIN）"
     )
     calc_type: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="SIMPLE", comment="计算方式（SIMPLE单值聚合/RATIO比值）"
+        String(16), nullable=False, default="SIMPLE", comment="计算方式（SIMPLE单值聚合/RATIO比值/SHARE分组占比）"
+    )
+    source_filter: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="分子/度量过滤条件（SQL WHERE 条件）"
+    )
+    denominator_filter: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="分母过滤条件（SQL WHERE 条件）"
+    )
+    ratio_divisor: Mapped[float | None] = mapped_column(
+        Float, nullable=True, default=1.0, comment="比值换算除数（如 /60 换算为分钟）"
     )
     denominator_asset_column_id: Mapped[int | None] = mapped_column(
         BigIntPK, ForeignKey("ast_asset_column.id"), nullable=True, comment="分母字段ID"

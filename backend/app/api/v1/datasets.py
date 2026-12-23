@@ -527,6 +527,10 @@ def dataset_preview(
             limit=payload.limit,
             denominator_column=denominator_column,
             denominator_aggregation=denominator_agg or "SUM",
+            source_filter=indicator.source_filter,
+            denominator_filter=indicator.denominator_filter,
+            ratio_divisor=indicator.ratio_divisor or 1.0,
+            share=indicator.calc_type == "SHARE",
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

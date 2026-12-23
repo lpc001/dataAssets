@@ -39,12 +39,26 @@ RATIO_OVERRIDES = {
     "WO01009": {"table": "dws_svc_work_order_month", "numerator_column": "on_time_count", "denominator_column": "work_order_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
     "WO01010": {"table": "dws_svc_work_order_month", "numerator_column": "not_on_time_count", "denominator_column": "work_order_count", "aggregation": "SUM", "denominator_aggregation": "SUM"},
 }
-PENDING_CODES = {
-    "BM02010", "BM03002", "BM05004", "BM06003", "BM06009", "BM07008", "BM07010",
-    "WO01004", "WO01005", "WO01006", "WO01011", "WO01013", "WO01015", "WO01016",
+ADVANCED_OVERRIDES = {
+    "BM02010": {"calc_type": "RATIO", "table": "dwd_mkt_installation_order", "numerator_column": "install_meter_count", "aggregation": "SUM", "source_filter": "construct_finish_date <= plan_finish_date", "denominator_column": "install_meter_count", "denominator_aggregation": "SUM", "formula": "SUM(install_meter_count WHERE construct_finish_date <= plan_finish_date)/SUM(install_meter_count)"},
+    "BM03002": {"calc_type": "SIMPLE", "table": "dwd_mkt_billing", "numerator_column": "billed_volume", "aggregation": "SUM", "source_filter": "bill_status = '已结清'", "formula": "SUM(billed_volume WHERE bill_status = '已结清')"},
+    "BM05004": {"calc_type": "RATIO", "table": "dwd_mkt_installation_order", "numerator_column": "installation_order_id", "aggregation": "COUNT", "source_filter": "construct_finish_date <= plan_finish_date", "denominator_column": "installation_order_id", "denominator_aggregation": "COUNT", "formula": "COUNT(installation_order_id WHERE construct_finish_date <= plan_finish_date)/COUNT(installation_order_id)"},
+    "BM06003": {"calc_type": "RATIO", "table": "dws_svc_service_month", "numerator_column": "response_duration_sum", "aggregation": "SUM", "denominator_column": "request_count", "denominator_aggregation": "SUM", "ratio_divisor": 60, "formula": "SUM(response_duration_sum)/SUM(request_count)/60"},
+    "BM06009": {"calc_type": "RATIO", "table": "dwd_svc_visit_back", "numerator_column": "visit_back_id", "aggregation": "COUNT", "source_filter": "satisfaction = '满意'", "denominator_column": "visit_back_id", "denominator_aggregation": "COUNT", "formula": "COUNT(visit_back_id WHERE satisfaction = '满意')/COUNT(visit_back_id)"},
+    "BM07008": {"calc_type": "RATIO", "table": "dwd_svc_hotline_call", "numerator_column": "call_id", "aggregation": "COUNT", "source_filter": "call_status = '接通'", "denominator_column": "seat_person_code", "denominator_aggregation": "COUNT_DISTINCT", "formula": "COUNT(call_id WHERE call_status = '接通')/COUNT(DISTINCT seat_person_code)"},
+    "BM07010": {"calc_type": "RATIO", "table": "dwd_svc_visit_back", "numerator_column": "visit_back_id", "aggregation": "COUNT", "source_filter": "satisfaction = '满意'", "denominator_column": "visit_back_id", "denominator_aggregation": "COUNT", "formula": "COUNT(visit_back_id WHERE satisfaction = '满意')/COUNT(visit_back_id)"},
+    "WO01004": {"calc_type": "RATIO", "table": "dwd_svc_work_order", "numerator_column": "work_order_id", "aggregation": "COUNT", "source_filter": "accept_time is not null", "denominator_column": "work_order_id", "denominator_aggregation": "COUNT", "formula": "COUNT(work_order_id WHERE accept_time is not null)/COUNT(work_order_id)"},
+    "WO01005": {"calc_type": "SIMPLE", "table": "dwd_svc_work_order", "numerator_column": "work_order_id", "aggregation": "COUNT", "source_filter": "work_order_status in ('待受理','处理中','待回访')", "formula": "COUNT(work_order_id WHERE work_order_status in ('待受理','处理中','待回访'))"},
+    "WO01006": {"calc_type": "RATIO", "table": "dwd_svc_work_order", "numerator_column": "work_order_id", "aggregation": "COUNT", "source_filter": "work_order_status in ('待受理','处理中','待回访')", "denominator_column": "work_order_id", "denominator_aggregation": "COUNT", "formula": "COUNT(work_order_id WHERE work_order_status in ('待受理','处理中','待回访'))/COUNT(work_order_id)"},
+    "WO01011": {"calc_type": "RATIO", "table": "dws_svc_work_order_month", "numerator_column": "handle_duration_sum", "aggregation": "SUM", "denominator_column": "finish_count", "denominator_aggregation": "SUM", "ratio_divisor": 60, "formula": "SUM(handle_duration_sum)/SUM(finish_count)/60"},
+    "WO01013": {"calc_type": "RATIO", "table": "dws_svc_work_order_month", "numerator_column": "response_duration_sum", "aggregation": "SUM", "denominator_column": "work_order_count", "denominator_aggregation": "SUM", "ratio_divisor": 60, "formula": "SUM(response_duration_sum)/SUM(work_order_count)/60"},
+    "WO01015": {"calc_type": "SHARE", "table": "dwd_svc_work_order", "numerator_column": "work_order_id", "aggregation": "COUNT", "formula": "COUNT(work_order_id) / TOTAL"},
+    "WO01016": {"calc_type": "SIMPLE", "table": "dwd_svc_work_order", "numerator_column": "work_order_id", "aggregation": "COUNT", "source_filter": "response_duration <= 60", "formula": "COUNT(work_order_id WHERE response_duration <= 60)"},
 }
+PENDING_CODES = set()
 AGG_OVERRIDES = {"BM06001": "SUM", "BM07001": "SUM", "WO01001": "SUM"}
 CYCLE_MAP = {"月度": "月", "日度": "日", "年度": "年", "季度": "季"}
+UNIT_MAP = {"m3": "m³", "元/m3": "元/m³"}
 SHARED_DIM_TABLES = {
     "dim_bank",
     "dim_biz_area",
@@ -144,6 +158,10 @@ def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_b
         denominator_aggregation = None
         formula_value = row.get("formula")
         aggregation_value = _infer_aggregation(row.get("formula"), row.get("unit"), row.get("indicator_type"))
+        source_filter_value = None
+        denominator_filter_value = None
+        ratio_divisor_value = 1.0
+        formula_custom = False
         ratio = RATIO_OVERRIDES.get(code)
         if ratio:
             ratio_asset = assets_by_table.get(ratio["table"]) or asset
@@ -162,6 +180,33 @@ def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_b
                         f"{ratio['aggregation']}({ratio['numerator_column']})"
                         f"/{ratio['denominator_aggregation']}({ratio['denominator_column']})"
                     )
+        advanced = ADVANCED_OVERRIDES.get(code)
+        if advanced:
+            adv_asset = assets_by_table.get(advanced["table"]) or asset
+            if adv_asset is not None:
+                by_name = {c.column_name: c for c in columns_by_asset.get(adv_asset.id, [])}
+                numerator = by_name.get(advanced["numerator_column"])
+                denominator = (
+                    by_name.get(advanced["denominator_column"])
+                    if advanced.get("denominator_column")
+                    else None
+                )
+                if numerator is not None and (not advanced.get("denominator_column") or denominator is not None):
+                    asset = adv_asset
+                    column = numerator
+                    calc_type = advanced["calc_type"]
+                    aggregation_value = advanced["aggregation"]
+                    source_filter_value = advanced.get("source_filter")
+                    denominator_column = denominator if calc_type == "RATIO" else None
+                    denominator_aggregation = (
+                        advanced.get("denominator_aggregation") if calc_type == "RATIO" else None
+                    )
+                    denominator_filter_value = (
+                        advanced.get("denominator_filter") if calc_type == "RATIO" else None
+                    )
+                    ratio_divisor_value = advanced.get("ratio_divisor", 1.0)
+                    formula_value = advanced["formula"]
+                    formula_custom = True
         if code in PENDING_CODES:
             column = None
             calc_type = "SIMPLE"
@@ -169,7 +214,7 @@ def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_b
             denominator_aggregation = None
         if code in AGG_OVERRIDES:
             aggregation_value = AGG_OVERRIDES[code]
-        if calc_type == "SIMPLE" and column is not None:
+        if not formula_custom and calc_type == "SIMPLE" and column is not None:
             if aggregation_value == "COUNT_DISTINCT":
                 formula_value = f"COUNT(DISTINCT {column.column_name})"
             else:
@@ -196,13 +241,16 @@ def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_b
         obj.theme = row.get("theme")
         obj.indicator_level = row.get("indicator_level")
         obj.indicator_type = row.get("indicator_type")
-        obj.unit = row.get("unit")
+        obj.unit = UNIT_MAP.get(row.get("unit") or "", row.get("unit"))
         obj.cycle = CYCLE_MAP.get(row.get("cycle") or "", (row.get("cycle") or "").replace("度", "") or None)
         obj.aggregation = aggregation_value
         obj.calc_type = calc_type
         obj.source_asset_column_id = column.id if column is not None else None
         obj.denominator_asset_column_id = denominator_column.id if denominator_column is not None else None
         obj.denominator_aggregation = denominator_aggregation
+        obj.source_filter = source_filter_value
+        obj.denominator_filter = denominator_filter_value
+        obj.ratio_divisor = ratio_divisor_value
         obj.updated_at = now
         db.flush()
         result.append(obj)
