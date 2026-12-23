@@ -7,18 +7,28 @@
         <span class="logo-text">{{ brand.parts.head }}<b>{{ brand.parts.tail }}</b></span>
       </div>
       <template v-for="g in visibleGroups" :key="g.name">
-        <div class="nav-group"><span>{{ g.name }}</span></div>
-        <router-link
-          v-for="item in g.items"
-          :key="item.path"
-          :to="item.path"
-          class="nav-item"
-          :class="{ active: $route.path.startsWith(item.path) }"
-          :title="sidebarCollapsed ? item.title : undefined"
+        <button
+          type="button"
+          class="nav-group"
+          :aria-expanded="!isGroupCollapsed(g.name)"
+          @click="toggleGroup(g.name)"
         >
-          <span class="nav-icon">{{ item.title.slice(0, 1) }}</span>
-          <span class="nav-text">{{ item.title }}</span>
-        </router-link>
+          <span>{{ g.name }}</span>
+          <span class="nav-group-arrow" :class="{ open: !isGroupCollapsed(g.name) }">⌄</span>
+        </button>
+        <template v-if="!isGroupCollapsed(g.name)">
+          <router-link
+            v-for="item in g.items"
+            :key="item.path"
+            :to="item.path"
+            class="nav-item"
+            :class="{ active: $route.path.startsWith(item.path) }"
+            :title="sidebarCollapsed ? item.title : undefined"
+          >
+            <span class="nav-icon">{{ item.title.slice(0, 1) }}</span>
+            <span class="nav-text">{{ item.title }}</span>
+          </router-link>
+        </template>
       </template>
     </aside>
     <div class="main">
@@ -148,11 +158,35 @@ const visibleGroups = computed(() => {
 const avatarText = computed(() => (auth.me?.full_name || auth.me?.username || '·').slice(0, 1))
 
 const SIDEBAR_KEY = 'platform_sidebar_collapsed'
+const CLOSED_GROUPS_KEY = 'platform_sidebar_closed_groups'
 const sidebarCollapsed = ref(localStorage.getItem(SIDEBAR_KEY) === '1')
+const collapsedGroups = ref<string[]>(
+  (() => {
+    try {
+      const value = JSON.parse(localStorage.getItem(CLOSED_GROUPS_KEY) || '[]')
+      return Array.isArray(value) ? value : []
+    } catch {
+      return []
+    }
+  })(),
+)
 
 function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value
   localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed.value ? '1' : '0')
+}
+
+function isGroupCollapsed(name: string) {
+  return collapsedGroups.value.includes(name)
+}
+
+function toggleGroup(name: string) {
+  if (collapsedGroups.value.includes(name)) {
+    collapsedGroups.value = collapsedGroups.value.filter((item) => item !== name)
+  } else {
+    collapsedGroups.value = [...collapsedGroups.value, name]
+  }
+  localStorage.setItem(CLOSED_GROUPS_KEY, JSON.stringify(collapsedGroups.value))
 }
 
 onMounted(() => {
@@ -287,9 +321,30 @@ function onLogout() {
 .nav-group {
   margin-top: 20px;
   padding: 0 20px 8px;
-  font-size: 11px;
+  width: 100%;
+  border: 0;
+  background: transparent;
   color: #9db4c8;
+  font: inherit;
+  font-size: 11px;
   letter-spacing: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  text-align: left;
+}
+.nav-group:hover {
+  color: var(--color-primary);
+}
+.nav-group-arrow {
+  font-size: 12px;
+  line-height: 1;
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+}
+.nav-group-arrow.open {
+  transform: rotate(0deg);
 }
 .nav-item {
   display: flex;
