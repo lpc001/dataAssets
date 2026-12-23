@@ -77,6 +77,19 @@ def validate_indicator(db: Session, indicator: Indicator, enabled: set[str] | No
                 _issue("R03", "来源字段有效", "BLOCK", f"来源资产当前状态为 {source_asset.status}，需已发布")
             )
 
+    if on("R03") and indicator.calc_type == "RATIO":
+        denominator = (
+            db.get(AssetColumn, indicator.denominator_asset_column_id)
+            if indicator.denominator_asset_column_id
+            else None
+        )
+        if denominator is None:
+            issues.append(_issue("R03", "来源字段有效", "BLOCK", "比值指标未挂载分母字段"))
+        elif source_asset is not None and denominator.asset_id != source_asset.id:
+            issues.append(_issue("R03", "来源字段有效", "BLOCK", "分母字段需与分子字段来自同一来源资产"))
+        if not indicator.denominator_aggregation:
+            issues.append(_issue("R03", "来源字段有效", "BLOCK", "比值指标未设置分母聚合方式"))
+
     if on("R04") and indicator.carry_asset_column_id:
         carry = db.get(AssetColumn, indicator.carry_asset_column_id)
         if carry is None:

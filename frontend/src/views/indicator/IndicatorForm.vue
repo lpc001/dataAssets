@@ -38,12 +38,18 @@
         <div class="card panel">
           <div class="panel-title"><span class="step">2</span> 统计什么（度量）</div>
           <el-form label-width="90px">
-            <el-form-item label="度量字段">
+            <el-form-item label="计算方式">
+              <el-radio-group v-model="calcType" @change="syncFormulaFromSelection">
+                <el-radio-button label="SIMPLE">单值聚合</el-radio-button>
+                <el-radio-button label="RATIO">比值（分子 / 分母）</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item :label="calcType === 'RATIO' ? '分子字段' : '度量字段'">
               <el-select v-model="measureId" style="width: 340px" placeholder="选择主资产上的数值字段" :disabled="!assetId" @change="syncFormulaFromSelection">
                 <el-option v-for="c in numericColumns" :key="c.id" :label="labelOf(mainAssetName, c)" :value="c.id" />
               </el-select>
             </el-form-item>
-            <el-form-item label="聚合方式">
+            <el-form-item :label="calcType === 'RATIO' ? '分子聚合' : '聚合方式'">
               <el-radio-group v-model="aggregation" @change="syncFormulaFromSelection">
                 <el-radio-button label="SUM">求和</el-radio-button>
                 <el-radio-button label="AVG">平均</el-radio-button>
@@ -52,6 +58,22 @@
                 <el-radio-button label="MIN">最小</el-radio-button>
               </el-radio-group>
             </el-form-item>
+            <template v-if="calcType === 'RATIO'">
+              <el-form-item label="分母字段">
+                <el-select v-model="denominatorId" style="width: 340px" placeholder="选择主资产上的数值字段" :disabled="!assetId" @change="syncFormulaFromSelection">
+                  <el-option v-for="c in numericColumns" :key="c.id" :label="labelOf(mainAssetName, c)" :value="c.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="分母聚合">
+                <el-radio-group v-model="denominatorAggregation" @change="syncFormulaFromSelection">
+                  <el-radio-button label="SUM">求和</el-radio-button>
+                  <el-radio-button label="AVG">平均</el-radio-button>
+                  <el-radio-button label="COUNT">计数</el-radio-button>
+                  <el-radio-button label="MAX">最大</el-radio-button>
+                  <el-radio-button label="MIN">最小</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+            </template>
             <el-alert
               v-if="measureWarning"
               type="warning"
@@ -147,7 +169,7 @@
             <el-form-item label="计算公式">
               <el-input v-model="formula" readonly placeholder="选择度量字段和聚合方式后自动生成" />
               <div class="hint" style="width: 100%">
-                根据当前度量字段和聚合方式自动生成；编辑已有指标时也会按当前配置重新生成，原业务含义请在“定义 / 统计口径”中说明。
+                单值聚合自动生成“聚合(字段)”；比值指标自动生成“分子聚合(分子字段) / 分母聚合(分母字段)”。业务含义请在“定义 / 统计口径”中说明。
               </div>
             </el-form-item>
             <el-form-item label="单位">
@@ -224,6 +246,9 @@ const domainCode = ref('')
 const assetId = ref<number | null>(null)
 const measureId = ref<number | null>(null)
 const aggregation = ref('SUM')
+const calcType = ref<'SIMPLE' | 'RATIO'>('SIMPLE')
+const denominatorId = ref<number | null>(null)
+const denominatorAggregation = ref('SUM')
 const categoryIds = ref<number[]>([])
 const timeColumnId = ref<number | null>(null)
 const timeGrain = ref('MONTH')
@@ -278,11 +303,20 @@ const isNumeric = (t: string | null) => /int|numeric|decimal|float|double|real|m
 
 const numericColumns = computed(() => columns.value.filter((c) => isNumeric(c.data_type)))
 const measureColumn = computed(() => columns.value.find((c) => c.id === measureId.value) || null)
+const denominatorColumn = computed(() => columns.value.find((c) => c.id === denominatorId.value) || null)
 const measureWarning = computed(() => {
   const column = measureColumn.value
-  if (!column || aggregation.value === 'COUNT') return ''
-  if (isNumeric(column.data_type)) return ''
-  return `当前度量字段 ${column.column_name} 的数据类型为 ${column.data_type || '未知'}，不适合使用 ${aggregation.value} 聚合，请重新选择度量字段。`
+  if (column && aggregation.value !== 'COUNT' && !isNumeric(column.data_type)) {
+    return `当前度量字段 ${column.column_name} 的数据类型为 ${column.data_type || '未知'}，不适合使用 ${aggregation.value} 聚合，请重新选择度量字段。`
+  }
+  if (calcType.value === 'RATIO') {
+    const denominator = denominatorColumn.value
+    if (!denominator) return '比值指标需要选择分母字段。'
+    if (denominatorAggregation.value !== 'COUNT' && !isNumeric(denominator.data_type)) {
+      return `当前分母字段 ${denominator.column_name} 的数据类型为 ${denominator.data_type || '未知'}，不适合使用 ${denominatorAggregation.value} 聚合，请重新选择分母字段。`
+    }
+  }
+  return ''
 })
 const timeOptions = computed(() => [
   ...columns.value.filter((c) => isTime(c.data_type)).map((c) => ({ column: c, assetName: mainAssetName.value })),
@@ -309,6 +343,7 @@ function labelOf(assetName: string, column: AssetColumn) {
 async function onDomainChange() {
   assetId.value = null
   measureId.value = null
+  denominatorId.value = null
   columns.value = []
   joins.value = []
   formula.value = ''
@@ -319,6 +354,7 @@ async function onDomainChange() {
 
 async function onAssetChange() {
   measureId.value = null
+  denominatorId.value = null
   categoryIds.value = []
   timeColumnId.value = null
   joins.value = []
@@ -383,12 +419,18 @@ async function onPreview() {
     ElMessage.warning('请先选择数据资产')
     return
   }
+  if (calcType.value === 'RATIO' && !denominatorId.value) {
+    ElMessage.warning('请选择分母字段')
+    return
+  }
   previewing.value = true
   try {
     preview.value = await previewAggregate({
       asset_id: assetId.value,
       measure_asset_column_id: measureId.value,
       aggregation: aggregation.value,
+      denominator_asset_column_id: calcType.value === 'RATIO' ? denominatorId.value : null,
+      denominator_aggregation: calcType.value === 'RATIO' ? denominatorAggregation.value : null,
       dimensions: buildDimensions(),
       joins: buildJoins(),
     })
@@ -399,7 +441,18 @@ async function onPreview() {
 
 function syncFormulaFromSelection() {
   const column = columns.value.find((c) => c.id === measureId.value)
-  formula.value = column ? `${aggregation.value}(${column.column_name})` : ''
+  const denominator = columns.value.find((c) => c.id === denominatorId.value)
+  if (!column) {
+    formula.value = ''
+    return
+  }
+  if (calcType.value === 'RATIO') {
+    formula.value = denominator
+      ? `${aggregation.value}(${column.column_name})/${denominatorAggregation.value}(${denominator.column_name})`
+      : ''
+  } else {
+    formula.value = `${aggregation.value}(${column.column_name})`
+  }
 }
 
 async function loadIndicatorForEdit(id: number) {
@@ -412,6 +465,9 @@ async function loadIndicatorForEdit(id: number) {
   cycle.value = detail.cycle || '月'
   ownerName.value = detail.owner_name || ''
   domainCode.value = detail.domain_code || ''
+  calcType.value = (detail.calc_type as 'SIMPLE' | 'RATIO') || 'SIMPLE'
+  denominatorId.value = detail.denominator_asset_column_id || null
+  denominatorAggregation.value = detail.denominator_aggregation || 'SUM'
 
   if (domainCode.value) {
     const res = await listAssets({ domain_code: domainCode.value, status: 'PUBLISHED', page_size: 200 })
@@ -458,6 +514,10 @@ async function onSubmit() {
     ElMessage.warning('请选择资产、度量字段并填写指标名称')
     return
   }
+  if (calcType.value === 'RATIO' && !denominatorId.value) {
+    ElMessage.warning('比值指标需要选择分母字段')
+    return
+  }
   saving.value = true
   try {
     const payload = {
@@ -466,6 +526,9 @@ async function onSubmit() {
       formula: formula.value || null,
       source_asset_column_id: measureId.value,
       aggregation: aggregation.value,
+      calc_type: calcType.value,
+      denominator_asset_column_id: calcType.value === 'RATIO' ? denominatorId.value : null,
+      denominator_aggregation: calcType.value === 'RATIO' ? denominatorAggregation.value : null,
       dimensions: buildDimensions(),
       joins: buildJoins(),
       unit: unit.value,

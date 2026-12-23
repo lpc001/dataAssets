@@ -30,9 +30,15 @@ def aggregate_preview(
     dimensions: list[dict],
     joins: list[dict] | None = None,
     limit: int = 20,
+    denominator_column: str | None = None,
+    denominator_aggregation: str = "SUM",
 ) -> tuple[list[str], list[list]]:
     if aggregation not in AGG_FUNCS:
         raise ValueError("不支持的聚合方式")
+    if denominator_column and denominator_aggregation not in AGG_FUNCS:
+        raise ValueError("不支持的分母聚合方式")
+    if denominator_column and not measure_column:
+        raise ValueError("比值指标必须选择分子字段和分母字段")
 
     selects: list[str] = []
     group_by: list[str] = []
@@ -49,7 +55,11 @@ def aggregate_preview(
             selects.append(f"{ref} as {alias}")
         group_by.append(str(index))
 
-    if measure_column:
+    if measure_column and denominator_column:
+        numerator = f"{AGG_FUNCS[aggregation]}(t0.{_ident(measure_column)})"
+        denominator = f"{AGG_FUNCS[denominator_aggregation]}(t0.{_ident(denominator_column)})"
+        expr = f"(({numerator})::numeric / nullif(({denominator})::numeric, 0))"
+    elif measure_column:
         expr = f"{AGG_FUNCS[aggregation]}(t0.{_ident(measure_column)})"
     else:
         expr = "count(t0.*)"

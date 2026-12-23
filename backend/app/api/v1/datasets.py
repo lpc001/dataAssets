@@ -483,6 +483,18 @@ def dataset_preview(
 ):
     _get_or_404(db, dataset_id)
     indicator, asset, measure, resource, datasource = _preview_source(db, dataset_id, payload.indicator_id)
+    denominator_column = None
+    denominator_agg = None
+    if indicator.calc_type == "RATIO":
+        if not indicator.denominator_asset_column_id:
+            raise HTTPException(status_code=400, detail="指标缺少分母字段，无法预览")
+        denominator = db.get(AssetColumn, indicator.denominator_asset_column_id)
+        if denominator is None:
+            raise HTTPException(status_code=400, detail="指标分母字段不存在，无法预览")
+        if denominator.asset_id != asset.id:
+            raise HTTPException(status_code=400, detail="数据集预览暂不支持跨资产分母字段")
+        denominator_column = denominator.column_name
+        denominator_agg = indicator.denominator_aggregation or "SUM"
     dims = []
     labels = []
     for dim in payload.dimensions:
@@ -513,12 +525,21 @@ def dataset_preview(
             dims,
             joins=None,
             limit=payload.limit,
+            denominator_column=denominator_column,
+            denominator_aggregation=denominator_agg or "SUM",
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"预览失败：{exc.__class__.__name__}") from exc
-    hint = f"{indicator.aggregation or 'SUM'}({measure.column_name})" + (f" 按 {', '.join(labels)}" if labels else "")
+    if denominator_column:
+        hint = (
+            f"{indicator.aggregation or 'SUM'}({measure.column_name})"
+            f"/{denominator_agg or 'SUM'}({denominator_column})"
+        )
+    else:
+        hint = f"{indicator.aggregation or 'SUM'}({measure.column_name})"
+    hint += f" 按 {', '.join(labels)}" if labels else ""
     return DatasetPreviewOut(
         indicator_id=indicator.id,
         indicator_code=indicator.indicator_code,

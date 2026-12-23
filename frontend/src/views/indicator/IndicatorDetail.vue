@@ -52,6 +52,16 @@
               <span class="type">{{ data.source_path.data_type }}</span>
             </div>
             <div class="path-row"><span class="label">聚合方式</span>{{ aggLabel(data.aggregation) }}</div>
+            <div class="path-row" v-if="data.calc_type === 'RATIO'">
+              <span class="label">分母字段</span>
+              <template v-if="data.denominator_path">
+                <span class="mono">
+                  {{ data.denominator_path.schema_name }}.{{ data.denominator_path.table_name }}.{{ data.denominator_path.column_name }}
+                </span>
+                <span class="type">{{ aggLabel(data.denominator_aggregation || undefined) }}</span>
+              </template>
+              <span v-else class="type">未设置分母字段</span>
+            </div>
             <div class="path-row">
               <span class="label">统计维度</span>
               <template v-if="data.dimensions.length">
@@ -152,6 +162,11 @@ const previewRows = ref<Record<string, unknown>[]>([])
 const expectedFormula = computed(() => {
   const detail = data.value
   if (!detail?.source_path?.column_name || !detail.aggregation) return ''
+  if (detail.calc_type === 'RATIO') {
+    const denominator = detail.denominator_path?.column_name
+    if (!denominator || !detail.denominator_aggregation) return ''
+    return `${detail.aggregation}(${detail.source_path.column_name})/${detail.denominator_aggregation}(${denominator})`
+  }
   return `${detail.aggregation}(${detail.source_path.column_name})`
 })
 const formulaMismatch = computed(
@@ -217,6 +232,8 @@ async function onPreview() {
       asset_id: source.asset_id,
       measure_asset_column_id: source.asset_column_id,
       aggregation: detail.aggregation,
+      denominator_asset_column_id: detail.calc_type === 'RATIO' ? detail.denominator_asset_column_id : null,
+      denominator_aggregation: detail.calc_type === 'RATIO' ? detail.denominator_aggregation : null,
       dimensions: detail.dimensions.map((d) => ({
         asset_column_id: d.asset_column_id,
         time_grain: d.time_grain,

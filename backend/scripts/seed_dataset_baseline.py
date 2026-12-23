@@ -24,6 +24,16 @@ from app.models.indicator import Indicator
 from app.models.resource_table import ResourceTable
 
 DOMAIN_BY_THEME = {"客户与营销": "mkt", "客户服务": "svc"}
+RATIO_OVERRIDES = {
+    "BM03010": {
+        "table": "dws_mkt_revenue_month",
+        "numerator_column": "water_amount",
+        "denominator_column": "billed_volume",
+        "aggregation": "SUM",
+        "denominator_aggregation": "SUM",
+        "formula": "SUM(water_amount)/SUM(billed_volume)",
+    }
+}
 CYCLE_MAP = {"月度": "月", "日度": "日", "年度": "年", "季度": "季"}
 SHARED_DIM_TABLES = {
     "dim_bank",
@@ -117,6 +127,26 @@ def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_b
         if domain is None:
             domain = "mkt" if code.startswith(("BM01", "BM02", "BM03", "BM04", "BM05")) else "svc" if code.startswith(("BM06", "BM07", "WO01")) else None
         asset, column = _resolve_source_column(row.get("source_table_field"), row.get("formula"), assets_by_table, columns_by_asset)
+        calc_type = "SIMPLE"
+        denominator_column = None
+        denominator_aggregation = None
+        formula_value = row.get("formula")
+        aggregation_value = _infer_aggregation(row.get("formula"), row.get("unit"), row.get("indicator_type"))
+        ratio = RATIO_OVERRIDES.get(code)
+        if ratio:
+            ratio_asset = assets_by_table.get(ratio["table"]) or asset
+            if ratio_asset is not None:
+                by_name = {c.column_name: c for c in columns_by_asset.get(ratio_asset.id, [])}
+                numerator = by_name.get(ratio["numerator_column"])
+                denominator = by_name.get(ratio["denominator_column"])
+                if numerator is not None and denominator is not None:
+                    asset = ratio_asset
+                    column = numerator
+                    denominator_column = denominator
+                    denominator_aggregation = ratio["denominator_aggregation"]
+                    calc_type = "RATIO"
+                    aggregation_value = ratio["aggregation"]
+                    formula_value = ratio["formula"]
         obj = db.scalar(select(Indicator).where(Indicator.indicator_code == code))
         if obj is None:
             obj = Indicator(
@@ -134,15 +164,18 @@ def _upsert_indicators(db: Session, rows: list[dict], assets_by_table, columns_b
             db.add(obj)
         obj.indicator_name = row.get("indicator_name") or code
         obj.indicator_def = row.get("indicator_def")
-        obj.formula = row.get("formula")
+        obj.formula = formula_value
         obj.domain_code = domain
         obj.theme = row.get("theme")
         obj.indicator_level = row.get("indicator_level")
         obj.indicator_type = row.get("indicator_type")
         obj.unit = row.get("unit")
         obj.cycle = CYCLE_MAP.get(row.get("cycle") or "", (row.get("cycle") or "").replace("度", "") or None)
-        obj.aggregation = _infer_aggregation(row.get("formula"), row.get("unit"), row.get("indicator_type"))
+        obj.aggregation = aggregation_value
+        obj.calc_type = calc_type
         obj.source_asset_column_id = column.id if column is not None else None
+        obj.denominator_asset_column_id = denominator_column.id if denominator_column is not None else None
+        obj.denominator_aggregation = denominator_aggregation
         obj.updated_at = now
         db.flush()
         result.append(obj)

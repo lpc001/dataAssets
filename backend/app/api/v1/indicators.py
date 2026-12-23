@@ -166,6 +166,10 @@ def _to_out(db: Session, indicator: Indicator, rules: set[str]) -> IndicatorOut:
         source_path=_path(db, indicator.source_asset_column_id),
         carry_path=_path(db, indicator.carry_asset_column_id),
         aggregation=indicator.aggregation or "SUM",
+        calc_type=indicator.calc_type or "SIMPLE",
+        denominator_asset_column_id=indicator.denominator_asset_column_id,
+        denominator_aggregation=indicator.denominator_aggregation,
+        denominator_path=_path(db, indicator.denominator_asset_column_id),
         dimensions=_dimensions_out(db, indicator.id),
         joins=_joins_out(db, indicator.id),
         validation=ValidationSummary(block=summary["block"], warn=summary["warn"]),
@@ -251,6 +255,14 @@ def preview_indicator(
             raise HTTPException(status_code=400, detail="度量字段必须来自主资产")
         measure_name = measure.column_name
 
+    denominator_name = None
+    denominator_agg = payload.denominator_aggregation or "SUM"
+    if payload.denominator_asset_column_id:
+        denominator = db.get(AssetColumn, payload.denominator_asset_column_id)
+        if denominator is None or denominator.asset_id != asset.id:
+            raise HTTPException(status_code=400, detail="分母字段必须来自主资产")
+        denominator_name = denominator.column_name
+
     dims = []
     labels = []
     for dim in payload.dimensions:
@@ -286,13 +298,22 @@ def preview_indicator(
             dims,
             joins=join_specs,
             limit=20,
+            denominator_column=denominator_name,
+            denominator_aggregation=denominator_agg,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"预览失败：{exc.__class__.__name__}") from exc
 
-    measure_hint = f"{payload.aggregation}({measure_name})" if measure_name else "count(*)"
+    if measure_name and denominator_name:
+        measure_hint = (
+            f"{payload.aggregation}({measure_name})/{denominator_agg}({denominator_name})"
+        )
+    elif measure_name:
+        measure_hint = f"{payload.aggregation}({measure_name})"
+    else:
+        measure_hint = "count(*)"
     hint = f"{measure_hint}" + (f" 按 {', '.join(labels)}" if labels else "")
     return AggregatePreviewOut(columns=columns, rows=rows, hint=hint)
 
@@ -354,10 +375,31 @@ def create_indicator(
     code = payload.indicator_code or _next_code(db, domain)
     if db.scalars(select(Indicator).where(Indicator.indicator_code == code)).first():
         raise HTTPException(status_code=409, detail="指标编码已存在")
+    allowed_aggs = {"SUM", "AVG", "COUNT", "MAX", "MIN"}
+    calc_type = (payload.calc_type or "SIMPLE").upper()
+    if calc_type not in {"SIMPLE", "RATIO"}:
+        raise HTTPException(status_code=400, detail="不支持的计算方式")
+    data = payload.model_dump(
+        exclude={"indicator_code", "domain_code", "owner_name", "dimensions", "joins"}
+    )
+    data["calc_type"] = calc_type
+    if calc_type == "RATIO":
+        denominator_id = payload.denominator_asset_column_id
+        denominator_agg = (payload.denominator_aggregation or "SUM").upper()
+        if not denominator_id:
+            raise HTTPException(status_code=400, detail="比值指标必须选择分母字段")
+        if denominator_agg not in allowed_aggs:
+            raise HTTPException(status_code=400, detail="不支持的分母聚合方式")
+        denominator = db.get(AssetColumn, denominator_id)
+        if denominator is None or denominator.asset_id != column_asset_id:
+            raise HTTPException(status_code=400, detail="分母字段必须与分子字段来自同一来源资产")
+        data["denominator_asset_column_id"] = denominator_id
+        data["denominator_aggregation"] = denominator_agg
+    else:
+        data["denominator_asset_column_id"] = None
+        data["denominator_aggregation"] = None
     row = Indicator(
-        **payload.model_dump(
-            exclude={"indicator_code", "domain_code", "owner_name", "dimensions", "joins"}
-        ),
+        **data,
         indicator_code=code,
         domain_code=domain,
         status="DRAFT",
@@ -460,6 +502,27 @@ def update_indicator(
         source_column = db.get(AssetColumn, data["source_asset_column_id"])
         if source_column is None:
             raise HTTPException(status_code=400, detail="来源字段不存在")
+    allowed_aggs = {"SUM", "AVG", "COUNT", "MAX", "MIN"}
+    calc_type = (data.get("calc_type") or row.calc_type or "SIMPLE").upper()
+    if calc_type not in {"SIMPLE", "RATIO"}:
+        raise HTTPException(status_code=400, detail="不支持的计算方式")
+    data["calc_type"] = calc_type
+    if calc_type == "RATIO":
+        denominator_id = data.get("denominator_asset_column_id", row.denominator_asset_column_id)
+        denominator_agg = (data.get("denominator_aggregation", row.denominator_aggregation) or "").upper()
+        source_column = db.get(AssetColumn, source_column_id) if source_column_id else None
+        denominator = db.get(AssetColumn, denominator_id) if denominator_id else None
+        if not denominator_id or not denominator_agg:
+            raise HTTPException(status_code=400, detail="比值指标必须选择分母字段和分母聚合方式")
+        if denominator_agg not in allowed_aggs:
+            raise HTTPException(status_code=400, detail="不支持的分母聚合方式")
+        if source_column is None or denominator is None or denominator.asset_id != source_column.asset_id:
+            raise HTTPException(status_code=400, detail="分母字段必须与分子字段来自同一来源资产")
+        data["denominator_asset_column_id"] = denominator_id
+        data["denominator_aggregation"] = denominator_agg
+    else:
+        data["denominator_asset_column_id"] = None
+        data["denominator_aggregation"] = None
     if dimensions is not None or joins is not None:
         from sqlalchemy import delete as sql_delete
 

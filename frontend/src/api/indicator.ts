@@ -26,6 +26,10 @@ export interface Indicator {
   cycle: string | null
   owner_name: string | null
   aggregation: string
+  calc_type: string
+  denominator_asset_column_id: number | null
+  denominator_aggregation: string | null
+  denominator_path: PathInfo | null
   dimensions: { id: number; asset_column_id: number; column_name: string; data_type: string | null; dimension_type: string; time_grain: string | null }[]
   joins: { id: number; asset_id: number; asset_name: string; left_asset_column_id: number; right_asset_column_id: number; left_column_name: string; right_column_name: string; join_type: string }[]
   source_path: PathInfo | null
@@ -84,6 +88,8 @@ export function previewAggregate(payload: {
   asset_id: number
   measure_asset_column_id?: number | null
   aggregation: string
+  denominator_asset_column_id?: number | null
+  denominator_aggregation?: string | null
   dimensions: PreviewDimension[]
   joins?: PreviewJoin[]
 }): Promise<AggregatePreview> {

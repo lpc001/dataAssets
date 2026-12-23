@@ -27,6 +27,15 @@ class Indicator(Base):
     aggregation: Mapped[str] = mapped_column(
         String(8), nullable=False, default="SUM", comment="聚合方式（SUM/AVG/COUNT/MAX/MIN）"
     )
+    calc_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="SIMPLE", comment="计算方式（SIMPLE单值聚合/RATIO比值）"
+    )
+    denominator_asset_column_id: Mapped[int | None] = mapped_column(
+        BigIntPK, ForeignKey("ast_asset_column.id"), nullable=True, comment="分母字段ID"
+    )
+    denominator_aggregation: Mapped[str | None] = mapped_column(
+        String(8), nullable=True, comment="分母聚合方式"
+    )
     carry_asset_column_id: Mapped[int | None] = mapped_column(
         BigIntPK, ForeignKey("ast_asset_column.id"), nullable=True, comment="承载资产字段ID"
     )
