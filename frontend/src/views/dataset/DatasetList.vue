@@ -148,7 +148,7 @@
             <div>{{ detail.quality_evidence }}</div>
           </div>
 
-          <el-tabs v-model="tab" class="detail-tabs" @tab-change="onTabChange">
+          <el-tabs v-model="tab" class="detail-tabs">
             <el-tab-pane :label="`模型资产（${detail.assets.length}）`" name="assets">
               <el-table :data="detail.assets" size="small" max-height="360">
                 <el-table-column label="资产编码" width="105">
@@ -214,11 +214,14 @@
                     <el-button
                       type="primary"
                       :loading="previewLoading"
-                      :disabled="!previewIndicatorId || !previewMeta"
+                      :disabled="!previewIndicatorId"
                       @click="runPreview"
                     >
                       预览数据
                     </el-button>
+                  </div>
+                  <div v-if="!previewMeta && !previewFieldsLoading && previewIndicatorId" class="preview-hint">
+                    点击“预览数据”时将自动加载字段。
                   </div>
                   <div v-if="previewMeta" class="preview-controls">
                     <el-select
@@ -301,7 +304,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listDomains, type Domain } from '@/api/catalog'
@@ -429,11 +432,21 @@ async function openDetail(row: Dataset) {
   }
 }
 
-async function onTabChange(name: string | number) {
-  if (name !== 'preview' || !detail.value || previewIndicatorId.value || !detail.value.indicators.length) return
-  previewIndicatorId.value = detail.value.indicators[0].indicator_id
-  await loadPreviewFields(previewIndicatorId.value)
+async function ensurePreviewLoaded() {
+  if (!detail.value || !detail.value.indicators.length) return
+  if (!previewIndicatorId.value) {
+    previewIndicatorId.value = detail.value.indicators[0].indicator_id
+  }
+  if (!previewMeta.value) {
+    await loadPreviewFields(previewIndicatorId.value)
+  }
 }
+
+watch(tab, (value) => {
+  if (value === 'preview') {
+    void ensurePreviewLoaded()
+  }
+})
 
 async function loadPreviewFields(indicatorId: number) {
   if (!detail.value) return
@@ -452,6 +465,8 @@ async function loadPreviewFields(indicatorId: number) {
       previewTimeColumnId.value = preferred.id
       previewTimeGrain.value = 'MONTH'
     }
+  } catch {
+    // 错误提示由 http 拦截器统一展示；保持字段为空，用户可重试
   } finally {
     previewFieldsLoading.value = false
   }
@@ -466,6 +481,10 @@ async function runPreview() {
   if (!detail.value || !previewIndicatorId.value) return
   previewLoading.value = true
   try {
+    if (!previewMeta.value) {
+      await loadPreviewFields(previewIndicatorId.value)
+    }
+    if (!previewMeta.value) return
     const dimensions: DatasetPreviewDimension[] = previewCategoryIds.value.map((id) => ({ asset_column_id: id }))
     if (previewTimeColumnId.value) {
       dimensions.push({ asset_column_id: previewTimeColumnId.value, time_grain: previewTimeGrain.value })
