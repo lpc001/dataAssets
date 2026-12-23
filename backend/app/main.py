@@ -13,7 +13,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="平台基础框架", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="数据资产管理平台", version="0.1.0", lifespan=lifespan)
 
 
 @app.get("/health")
