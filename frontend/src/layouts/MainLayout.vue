@@ -13,8 +13,9 @@
           :aria-expanded="!isGroupCollapsed(g.name)"
           @click="toggleGroup(g.name)"
         >
-          <span>{{ g.name }}</span>
-          <span class="nav-group-arrow" :class="{ open: !isGroupCollapsed(g.name) }">⌄</span>
+          <span class="nav-group-label">{{ g.name }}</span>
+          <span class="nav-group-count">{{ g.items.length }}</span>
+          <span class="nav-group-arrow" :class="{ open: !isGroupCollapsed(g.name) }"></span>
         </button>
         <template v-if="!isGroupCollapsed(g.name)">
           <router-link
@@ -25,7 +26,7 @@
             :class="{ active: $route.path.startsWith(item.path) }"
             :title="sidebarCollapsed ? item.title : undefined"
           >
-            <span class="nav-icon">{{ item.title.slice(0, 1) }}</span>
+            <span class="nav-icon">{{ item.icon }}</span>
             <span class="nav-text">{{ item.title }}</span>
           </router-link>
         </template>
@@ -118,27 +119,29 @@ const brand = useBrandStore()
 interface MenuItem {
   path: string
   title: string
+  icon: string
   group: string
   anyPerm?: string[]
 }
 
 const allMenus: MenuItem[] = [
-  { path: '/map', title: '数据全景', group: '数据资产', anyPerm: ['ast:catalog'] },
-  { path: '/datasource', title: '数据源管理', group: '数据资产', anyPerm: ['ast:datasource'] },
-  { path: '/resources', title: '资源池', group: '数据资产', anyPerm: ['ast:catalog'] },
-  { path: '/catalog', title: '资产目录', group: '数据资产', anyPerm: ['ast:catalog'] },
-  { path: '/domains', title: '数据域', group: '数据资产', anyPerm: ['ast:catalog'] },
-  { path: '/indicators', title: '指标中心', group: '数据资产', anyPerm: ['ast:indicator'] },
-  { path: '/datasets', title: '主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
+  { path: '/map', title: '数据全景', icon: '景', group: '数据资产', anyPerm: ['ast:catalog'] },
+  { path: '/datasource', title: '数据源管理', icon: '源', group: '数据资产', anyPerm: ['ast:datasource'] },
+  { path: '/resources', title: '资源池', icon: '池', group: '数据资产', anyPerm: ['ast:catalog'] },
+  { path: '/catalog', title: '资产目录', icon: '目', group: '数据资产', anyPerm: ['ast:catalog'] },
+  { path: '/domains', title: '数据域', icon: '域', group: '数据资产', anyPerm: ['ast:catalog'] },
+  { path: '/indicators', title: '指标中心', icon: '指', group: '数据资产', anyPerm: ['ast:indicator'] },
+  { path: '/datasets', title: '主题数据集', icon: '集', group: '数据资产', anyPerm: ['ast:dataset'] },
   {
     path: '/organizations',
     title: '组织管理',
+    icon: '组',
     group: '系统管理',
     anyPerm: ['system:org', 'system:user', 'system:role'],
   },
-  { path: '/users', title: '用户管理', group: '系统管理', anyPerm: ['system:user'] },
-  { path: '/roles', title: '角色管理', group: '系统管理', anyPerm: ['system:role'] },
-  { path: '/brand', title: '品牌设置', group: '系统管理', anyPerm: ['system:brand'] },
+  { path: '/users', title: '用户管理', icon: '用', group: '系统管理', anyPerm: ['system:user'] },
+  { path: '/roles', title: '角色管理', icon: '角', group: '系统管理', anyPerm: ['system:role'] },
+  { path: '/brand', title: '品牌设置', icon: '品', group: '系统管理', anyPerm: ['system:brand'] },
 ]
 
 const visibleGroups = computed(() => {
@@ -270,20 +273,24 @@ function onLogout() {
   height: 100%;
 }
 .sidebar {
-  width: 220px;
-  background: var(--color-surface);
+  width: 236px;
+  background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
   border-right: 1px solid var(--color-border);
-  padding: 20px 0;
+  padding: 18px 0 16px;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   transition: width 0.2s ease;
+  box-shadow: 2px 0 18px rgba(10, 132, 255, 0.04);
 }
 .sidebar.collapsed {
-  width: 68px;
+  width: 72px;
 }
 .sidebar.collapsed .logo {
-  padding: 0 0 20px;
+  padding: 0 0 18px;
+  margin: 0 10px 4px;
   justify-content: center;
 }
 .sidebar.collapsed .logo-text,
@@ -293,20 +300,24 @@ function onLogout() {
 }
 .sidebar.collapsed .nav-item {
   justify-content: center;
-  padding: 11px 0;
+  padding: 9px 0;
+  margin: 2px 10px;
   gap: 0;
-}
-.sidebar.collapsed .nav-icon {
-  display: flex;
 }
 .logo {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-size: 16px;
   font-weight: 700;
   color: var(--color-text);
-  padding: 0 20px 20px;
+  padding: 2px 16px 18px;
+  margin: 0 10px 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+.logo-text {
+  white-space: nowrap;
+  letter-spacing: 0.01em;
 }
 .logo b {
   color: var(--color-primary);
@@ -319,66 +330,115 @@ function onLogout() {
   transform: rotate(-45deg);
 }
 .nav-group {
-  margin-top: 20px;
-  padding: 0 20px 8px;
-  width: 100%;
+  margin: 14px 10px 6px;
+  padding: 7px 10px;
+  width: calc(100% - 20px);
   border: 0;
+  border-radius: 8px;
   background: transparent;
-  color: #9db4c8;
+  color: #8ea4b8;
   font: inherit;
-  font-size: 11px;
-  letter-spacing: 1px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  text-align: left;
-}
-.nav-group:hover {
-  color: var(--color-primary);
-}
-.nav-group-arrow {
   font-size: 12px;
-  line-height: 1;
-  transform: rotate(-90deg);
-  transition: transform 0.15s ease;
-}
-.nav-group-arrow.open {
-  transform: rotate(0deg);
-}
-.nav-item {
+  font-weight: 600;
+  letter-spacing: 0.04em;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 11px 20px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.nav-group:hover {
+  color: var(--color-primary);
+  background: var(--color-tint);
+}
+.nav-group-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-group-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #eef6fe;
+  color: #7c98b0;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+}
+.nav-group-arrow {
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.18s ease;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+.nav-group-arrow.open {
+  transform: rotate(45deg);
+  margin-top: -3px;
+}
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 10px;
+  padding: 9px 10px;
   color: var(--color-text-secondary);
   text-decoration: none;
   font-size: 14px;
-  border-left: 3px solid transparent;
-  transition: 0.15s;
+  border-radius: 10px;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .nav-icon {
-  display: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: var(--color-tint);
+  background: #eef6fe;
   color: var(--color-primary);
   font-size: 12px;
   font-weight: 600;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.nav-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nav-item:hover {
   color: var(--color-primary);
-  background: var(--color-tint);
+  background: #f2f9ff;
 }
 .nav-item.active {
   color: var(--color-primary);
-  background: var(--color-tint);
-  border-left-color: var(--color-primary);
+  background: linear-gradient(90deg, #e6f3ff 0%, #f5faff 100%);
   font-weight: 600;
+}
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--color-primary);
+}
+.nav-item.active .nav-icon {
+  background: #d6eaff;
 }
 .main {
   flex: 1;
