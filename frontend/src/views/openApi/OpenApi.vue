@@ -88,6 +88,23 @@
     <div class="card panel debug-panel">
       <div class="panel-title">在线调试</div>
       <el-form label-width="90px">
+        <el-form-item label="调用方">
+          <el-select
+            v-model="debugClientId"
+            filterable
+            style="width: 360px"
+            placeholder="选择调试用调用方"
+            @change="onDebugClientChange"
+          >
+            <el-option
+              v-for="c in debugClients"
+              :key="c.id"
+              :label="c.client_code + '　' + c.client_name + (c.is_builtin ? '（内置）' : '')"
+              :value="c.id"
+            />
+          </el-select>
+          <span class="debug-hint">调试会真实产生调用日志</span>
+        </el-form-item>
         <el-form-item label="数据集">
           <el-select
             v-model="selectedDatasetCode"
@@ -183,6 +200,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import http from '@/api/http'
+import { getOpenClient, listOpenClients, type OpenClientOut } from '@/api/openService'
 
 interface OpenApiConfig {
   base_url: string
@@ -238,6 +256,9 @@ const previewing = ref(false)
 const preview = ref<OpenApiPreview | null>(null)
 const previewRows = ref<Record<string, unknown>[]>([])
 const showToken = ref(false)
+const debugClients = ref<OpenClientOut[]>([])
+const debugClientId = ref<number | undefined>(undefined)
+const debugKey = ref('')
 
 const tokenText = computed(() => {
   const token = config.value?.token || ''
@@ -261,8 +282,19 @@ function fieldLabel(field: OpenApiField) {
 async function reload() {
   loading.value = true
   try {
-    config.value = await http.get('/open-api/config').then((r) => r.data)
-    datasets.value = await http.get('/datasets', { params: { status: 'PUBLISHED' } }).then((r) => r.data)
+    const [cfg, ds, clients] = await Promise.all([
+      http.get('/open-api/config').then((r) => r.data),
+      http.get('/datasets', { params: { status: 'PUBLISHED' } }).then((r) => r.data),
+      listOpenClients(),
+    ])
+    config.value = cfg
+    datasets.value = ds
+    debugClients.value = clients
+    const builtin = clients.find((c) => c.is_builtin)
+    if (!debugClientId.value && builtin) {
+      debugClientId.value = builtin.id
+      debugKey.value = cfg.token || ''
+    }
   } finally {
     loading.value = false
   }
@@ -270,7 +302,7 @@ async function reload() {
 
 async function openApiFetch(path: string, init?: RequestInit) {
   if (!config.value) throw new Error('开放接口配置尚未加载')
-  const headers: Record<string, string> = { [config.value.auth_header]: config.value.token }
+  const headers: Record<string, string> = { [config.value.auth_header]: debugKey.value || config.value.token }
   if (init?.body) headers['Content-Type'] = 'application/json'
   const res = await fetch(`${config.value.base_url}${path}`, { ...init, headers })
   const data = await res.json().catch(() => null)
@@ -284,6 +316,22 @@ async function openApiFetch(path: string, init?: RequestInit) {
 function clearPreview() {
   preview.value = null
   previewRows.value = []
+}
+
+async function onDebugClientChange() {
+  clearPreview()
+  if (!debugClientId.value) {
+    debugKey.value = ''
+    return
+  }
+  try {
+    const data = await getOpenClient(debugClientId.value)
+    debugKey.value = data.api_key || ''
+    ElMessage.success('已切换到调用方：' + data.client_name)
+  } catch (error) {
+    debugKey.value = ''
+    ElMessage.error(error instanceof Error ? error.message : '加载调用方密钥失败')
+  }
 }
 
 function selectDatasetRow(row: DatasetSummary) {
@@ -486,6 +534,11 @@ onMounted(reload)
 }
 .debug-panel {
   margin-top: 4px;
+}
+.debug-hint {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
 }
 .preview-meta {
   margin: 4px 0 10px;

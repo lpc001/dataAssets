@@ -12,6 +12,7 @@ from app.models.datasource import DataSource
 from app.models.domain import Domain
 from app.models.meta_change import MetaChange
 from app.models.meta_version import MetaVersion
+from app.models.open_client import OpenCallLog, OpenClient, OpenClientDataset
 from app.models.organization import Organization
 from app.models.resource_column import ResourceColumn
 from app.models.resource_table import ResourceTable
@@ -41,6 +42,9 @@ __all__ = [
     "Domain",
     "MetaChange",
     "MetaVersion",
+    "OpenCallLog",
+    "OpenClient",
+    "OpenClientDataset",
     "Organization",
     "ResourceColumn",
     "ResourceTable",

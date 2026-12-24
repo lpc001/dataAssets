@@ -1,6 +1,5 @@
 """面向应用的发布数据集只读接口。"""
 
-import secrets
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -13,7 +12,9 @@ from app.models.asset import Asset
 from app.models.asset_column import AssetColumn
 from app.models.datasource import DataSource
 from app.models.dataset import Dataset, DatasetAsset, DatasetIndicator, DatasetVersion
+from app.core.crypto import decrypt_text
 from app.models.indicator import Indicator
+from app.models.open_client import OpenClient, OpenClientDataset
 from app.models.resource_column import ResourceColumn
 from app.models.resource_table import ResourceTable
 from app.models.user import User
@@ -31,31 +32,101 @@ from app.schemas.open_api import (
     OpenPreviewOut,
 )
 from app.services.indicator_preview import aggregate_preview
+from app.services.open_governance import (
+    acquire_concurrency,
+    check_rate_limit,
+    ensure_builtin_client,
+    find_client_by_key,
+    is_degraded,
+    record_violation,
+    release_concurrency,
+    trigger_degrade,
+)
 from app.services.permissions import require_perm
 
 
-def require_api_key(
-    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
-    authorization: str | None = Header(default=None),
-) -> None:
-    configured = (settings.OPEN_API_TOKEN or "").strip()
-    if not configured:
-        raise HTTPException(status_code=503, detail="开放接口尚未配置 OPEN_API_TOKEN")
+def _extract_api_key(x_api_key: str | None, authorization: str | None) -> str:
     token = (x_api_key or "").strip()
     if not token and authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
-    if not token or not secrets.compare_digest(token, configured):
+    return token
+
+
+def require_open_client(
+    request: Request,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """开放接口鉴权入口：认证调用方、限流、并发保护、自动降级检查。"""
+    token = _extract_api_key(x_api_key, authorization)
+    if not token:
+        request.state.open_error_code = "UNAUTHORIZED"
+        request.state.open_error_message = "缺少开放接口令牌"
+        raise HTTPException(
+            status_code=401,
+            detail="缺少开放接口令牌",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    client = find_client_by_key(db, token)
+    if client is None:
+        request.state.open_error_code = "UNAUTHORIZED"
+        request.state.open_error_message = "无效的开放接口令牌"
         raise HTTPException(
             status_code=401,
             detail="无效的开放接口令牌",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    request.state.open_client = client
+
+    if client.status != "ACTIVE":
+        request.state.open_error_code = "CLIENT_DISABLED"
+        request.state.open_error_message = "调用方已停用"
+        raise HTTPException(status_code=403, detail="调用方已停用")
+
+    if is_degraded(client) and request.url.path.endswith("/preview"):
+        request.state.open_error_code = "AUTO_DEGRADED"
+        request.state.open_error_message = f"调用方处于自动降级状态：{client.degrade_reason or '保护性降级'}"
+        raise HTTPException(
+            status_code=503,
+            detail="调用方处于自动降级状态，暂不可调用预览接口",
+            headers={"Retry-After": "60"},
+        )
+
+    if not check_rate_limit(client):
+        exceeded = record_violation(client)
+        request.state.open_error_code = "RATE_LIMITED"
+        request.state.open_error_message = f"超过每分钟请求上限 {client.rate_limit_qpm}"
+        if exceeded:
+            trigger_degrade(db, client, "短时间内频繁触发限流")
+        raise HTTPException(
+            status_code=429,
+            detail=f"超过每分钟请求上限 {client.rate_limit_qpm}",
+            headers={"Retry-After": "60"},
+        )
+
+    acquired = acquire_concurrency(client)
+    if not acquired:
+        exceeded = record_violation(client)
+        request.state.open_error_code = "CONCURRENCY_LIMITED"
+        request.state.open_error_message = f"并发请求超过上限 {client.concurrency_limit}"
+        if exceeded:
+            trigger_degrade(db, client, "短时间内频繁触发并发限制")
+        raise HTTPException(
+            status_code=429,
+            detail=f"并发请求超过上限 {client.concurrency_limit}",
+            headers={"Retry-After": "1"},
+        )
+    try:
+        yield client
+    finally:
+        release_concurrency(client)
 
 
 router = APIRouter(
     prefix="/open-api",
     tags=["开放接口"],
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_open_client)],
 )
 
 admin_router = APIRouter(prefix="/open-api", tags=["开放接口配置"])
@@ -64,11 +135,13 @@ admin_router = APIRouter(prefix="/open-api", tags=["开放接口配置"])
 @admin_router.get("/config", response_model=OpenApiConfigOut)
 def get_open_api_config(
     request: Request,
+    db: Session = Depends(get_db),
     _user: User = Depends(require_perm("ast:dataset")),
 ) -> OpenApiConfigOut:
     base_url = str(request.base_url).rstrip("/") + "/open-api"
     docs_url = str(request.base_url).rstrip("/") + "/docs"
-    token = (settings.OPEN_API_TOKEN or "").strip()
+    builtin = ensure_builtin_client(db)
+    token = decrypt_text(builtin.api_key_cipher) if builtin else (settings.OPEN_API_TOKEN or "").strip()
     return OpenApiConfigOut(
         base_url=base_url,
         auth_header="X-API-Key",
@@ -117,6 +190,30 @@ def _get_published_dataset(db: Session, dataset_code: str) -> Dataset:
     if ds is None:
         raise HTTPException(status_code=404, detail="已发布数据集不存在")
     return ds
+
+
+def _current_client(request: Request) -> OpenClient:
+    client = getattr(request.state, "open_client", None)
+    if client is None:
+        raise HTTPException(status_code=401, detail="无效的开放接口令牌")
+    return client
+
+
+def _ensure_dataset_authorized(
+    db: Session, request: Request, client: OpenClient, ds: Dataset
+) -> None:
+    if client.is_builtin:
+        return
+    allowed = db.scalar(
+        select(OpenClientDataset.id).where(
+            OpenClientDataset.client_id == client.id,
+            OpenClientDataset.dataset_id == ds.id,
+        )
+    )
+    if allowed is None:
+        request.state.open_error_code = "FORBIDDEN"
+        request.state.open_error_message = f"未授权访问数据集 {ds.dataset_code}"
+        raise HTTPException(status_code=403, detail=f"未授权访问数据集 {ds.dataset_code}")
 
 
 def _to_out(db: Session, ds: Dataset) -> OpenDatasetOut:
@@ -230,19 +327,39 @@ def _resolve_indicator(db: Session, ds: Dataset, indicator_code: str):
 
 @router.get("/datasets", response_model=list[OpenDatasetOut])
 def list_open_datasets(
+    request: Request,
     domain_code: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> list[OpenDatasetOut]:
+    client = _current_client(request)
+    request.state.open_endpoint = "datasets.list"
     stmt = select(Dataset).where(Dataset.status == "PUBLISHED")
+    if not client.is_builtin:
+        stmt = stmt.where(
+            Dataset.id.in_(
+                select(OpenClientDataset.dataset_id).where(
+                    OpenClientDataset.client_id == client.id
+                )
+            )
+        )
     if domain_code:
         stmt = stmt.where(Dataset.domain_code == domain_code)
     rows = db.scalars(stmt.order_by(Dataset.dataset_code)).all()
+    request.state.open_response_rows = len(rows)
     return [_to_out(db, ds) for ds in rows]
 
 
 @router.get("/datasets/{dataset_code}", response_model=OpenDatasetDetail)
-def get_open_dataset(dataset_code: str, db: Session = Depends(get_db)) -> OpenDatasetDetail:
+def get_open_dataset(
+    dataset_code: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> OpenDatasetDetail:
+    client = _current_client(request)
+    request.state.open_endpoint = "datasets.detail"
+    request.state.open_dataset_code = dataset_code
     ds = _get_published_dataset(db, dataset_code)
+    _ensure_dataset_authorized(db, request, client, ds)
     latest = _latest_version(db, ds.id)
     base = _to_out(db, ds)
     return OpenDatasetDetail(
@@ -260,9 +377,15 @@ def get_open_dataset(dataset_code: str, db: Session = Depends(get_db)) -> OpenDa
 def get_open_indicator_fields(
     dataset_code: str,
     indicator_code: str,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> OpenPreviewFieldsOut:
+    client = _current_client(request)
+    request.state.open_endpoint = "indicators.fields"
+    request.state.open_dataset_code = dataset_code
+    request.state.open_indicator_code = indicator_code
     ds = _get_published_dataset(db, dataset_code)
+    _ensure_dataset_authorized(db, request, client, ds)
     indicator, _measure, asset, resource, _datasource = _resolve_indicator(
         db, ds, indicator_code
     )
@@ -302,9 +425,16 @@ def preview_open_indicator(
     dataset_code: str,
     indicator_code: str,
     payload: OpenPreviewIn,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> OpenPreviewOut:
+    client = _current_client(request)
+    request.state.open_endpoint = "indicators.preview"
+    request.state.open_dataset_code = dataset_code
+    request.state.open_indicator_code = indicator_code
+    request.state.open_payload = payload.model_dump()
     ds = _get_published_dataset(db, dataset_code)
+    _ensure_dataset_authorized(db, request, client, ds)
     indicator, measure, asset, resource, datasource = _resolve_indicator(
         db, ds, indicator_code
     )
@@ -366,9 +496,14 @@ def preview_open_indicator(
             share=calc_type == "SHARE",
         )
     except ValueError as exc:
+        request.state.open_error_code = "BAD_REQUEST"
+        request.state.open_error_message = str(exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
+        request.state.open_error_code = "UPSTREAM_ERROR"
+        request.state.open_error_message = f"预览失败：{exc.__class__.__name__}"
         raise HTTPException(status_code=502, detail=f"预览失败：{exc.__class__.__name__}") from exc
+    request.state.open_response_rows = len(rows)
     hint = indicator.formula or f"{indicator.aggregation or 'SUM'}({measure.column_name})"
     if labels:
         hint += f" 按 {', '.join(labels)}"

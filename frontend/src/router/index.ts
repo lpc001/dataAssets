@@ -120,10 +120,28 @@ const router = createRouter({
           meta: { title: '编辑主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
         },
         {
+          path: 'open-clients',
+          name: 'open-clients',
+          component: () => import('@/views/openService/OpenClients.vue'),
+          meta: { title: '调用方与授权', group: '对外服务', anyPerm: ['ast:dataset'] },
+        },
+        {
+          path: 'open-monitor',
+          name: 'open-monitor',
+          component: () => import('@/views/openService/OpenMonitor.vue'),
+          meta: { title: '调用监控', group: '对外服务', anyPerm: ['ast:dataset'] },
+        },
+        {
+          path: 'open-logs',
+          name: 'open-logs',
+          component: () => import('@/views/openService/OpenLogs.vue'),
+          meta: { title: '调用日志', group: '对外服务', anyPerm: ['ast:dataset'] },
+        },
+        {
           path: 'open-api',
           name: 'open-api',
           component: () => import('@/views/openApi/OpenApi.vue'),
-          meta: { title: '开放接口', group: '数据资产', anyPerm: ['ast:dataset'] },
+          meta: { title: '接口联调', group: '对外服务', anyPerm: ['ast:dataset'] },
         },
         {
           path: 'indicators/:id',
