@@ -83,21 +83,23 @@
             <div class="client-code">{{ row.client_code }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="130" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" effect="plain">{{ row.status === 'ACTIVE' ? '启用' : '停用' }}</el-tag>
-            <el-tag v-if="row.is_degraded" type="danger" effect="plain" class="ml-6">降级</el-tag>
+            <div class="status-cell">
+              <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" effect="plain">{{ row.status === 'ACTIVE' ? '启用' : '停用' }}</el-tag>
+              <el-tag v-if="row.is_degraded" type="danger" effect="plain">降级</el-tag>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column prop="today_calls" label="今日调用" width="100" align="right" />
-        <el-table-column prop="today_errors" label="失败" width="80" align="right" />
-        <el-table-column label="平均耗时" width="110" align="right">
+        <el-table-column prop="today_calls" label="今日调用" width="100" align="center" />
+        <el-table-column prop="today_errors" label="失败" width="80" align="center" />
+        <el-table-column label="平均耗时" width="110" align="center">
           <template #default="{ row }">{{ row.avg_duration_ms }} ms</template>
         </el-table-column>
-        <el-table-column label="最近调用" width="170">
+        <el-table-column label="最近调用" width="170" align="center">
           <template #default="{ row }">{{ formatTime(row.last_used_at) }}</template>
         </el-table-column>
-        <el-table-column label="降级截止" width="170">
+        <el-table-column label="降级截止" width="170" align="center">
           <template #default="{ row }">{{ formatTime(row.degraded_until) }}</template>
         </el-table-column>
       </el-table>
@@ -345,12 +347,39 @@ onBeforeUnmount(() => {
   color: var(--color-text-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+.status-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
 .muted {
   color: var(--color-text-secondary);
   font-size: 12px;
 }
-.ml-6 {
-  margin-left: 6px;
+:deep(.el-table th.el-table__cell) {
+  background: #f8fbff;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  height: 44px;
+}
+:deep(.el-table td.el-table__cell) {
+  height: 52px;
+  vertical-align: middle;
+}
+:deep(.el-table .cell) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+:deep(.el-table th.el-table__cell.is-center .cell),
+:deep(.el-table td.el-table__cell.is-center .cell) {
+  justify-content: center;
+}
+:deep(.el-table th.el-table__cell.is-right .cell),
+:deep(.el-table td.el-table__cell.is-right .cell) {
+  justify-content: flex-end;
 }
 .empty {
   padding: 20px 0 6px;

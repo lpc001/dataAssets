@@ -50,51 +50,57 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="130" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" effect="plain">
-              {{ row.status === 'ACTIVE' ? '启用' : '停用' }}
-            </el-tag>
-            <el-tag v-if="row.is_builtin" size="small" type="warning" effect="plain" class="ml-6">内置</el-tag>
+            <div class="status-cell">
+              <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" effect="plain">
+                {{ row.status === 'ACTIVE' ? '启用' : '停用' }}
+              </el-tag>
+              <el-tag v-if="row.is_builtin" size="small" type="warning" effect="plain">内置</el-tag>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="API Key 前缀" width="150">
+        <el-table-column label="API Key 前缀" width="140" align="center">
           <template #default="{ row }"><code class="mono">{{ row.api_key_prefix }}…</code></template>
         </el-table-column>
-        <el-table-column label="授权数据集" width="110" align="center">
-          <template #default="{ row }">{{ row.authorized_dataset_count }}</template>
+        <el-table-column label="授权数据集" width="100" align="center">
+          <template #default="{ row }"><span class="count-chip">{{ row.authorized_dataset_count }}</span></template>
         </el-table-column>
-        <el-table-column label="限流 / 并发" width="140">
+        <el-table-column label="限流 / 并发" width="160" align="center">
           <template #default="{ row }">
-            <span>{{ row.rate_limit_qpm }} 次/分</span>
-            <span class="sep">·</span>
-            <span>{{ row.concurrency_limit }} 并发</span>
+            <div class="limit-cell">
+              <span>{{ row.rate_limit_qpm }} 次/分</span>
+              <span class="sep">·</span>
+              <span>{{ row.concurrency_limit }} 并发</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="保护状态" width="110">
+        <el-table-column label="保护状态" width="110" align="center">
           <template #default="{ row }">
             <el-tag v-if="isDegraded(row)" type="danger" effect="plain">降级中</el-tag>
             <span v-else class="muted">正常</span>
           </template>
         </el-table-column>
-        <el-table-column label="最近调用" width="150">
-          <template #default="{ row }">{{ formatTime(row.last_used_at) }}</template>
+        <el-table-column label="最近调用" width="130" align="center">
+          <template #default="{ row }">{{ formatShortTime(row.last_used_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="250" fixed="right">
+        <el-table-column label="操作" width="230" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDetail(row)">查看</el-button>
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button link type="primary" :disabled="row.is_builtin" @click="openAuthorize(row)">授权</el-button>
-            <el-dropdown trigger="click" @command="(cmd: string) => handleMore(cmd, row)">
-              <el-button link type="primary">更多</el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="rotate">轮换 API Key</el-dropdown-item>
-                  <el-dropdown-item command="reset" :disabled="!isDegraded(row)">重置降级</el-dropdown-item>
-                  <el-dropdown-item command="status" :disabled="row.is_builtin">{{ row.status === 'ACTIVE' ? '停用调用方' : '启用调用方' }}</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+            <div class="action-cell">
+              <el-button link type="primary" @click="openDetail(row)">查看</el-button>
+              <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="primary" :disabled="row.is_builtin" @click="openAuthorize(row)">授权</el-button>
+              <el-dropdown trigger="click" @command="(cmd: string) => handleMore(cmd, row)">
+                <el-button link type="primary">更多</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="rotate">轮换 API Key</el-dropdown-item>
+                    <el-dropdown-item command="reset" :disabled="!isDegraded(row)">重置降级</el-dropdown-item>
+                    <el-dropdown-item command="status" :disabled="row.is_builtin">{{ row.status === 'ACTIVE' ? '停用调用方' : '启用调用方' }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -269,6 +275,14 @@ function formatTime(value?: string | null) {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return value
   return d.toLocaleString('zh-CN', { hour12: false })
+}
+
+function formatShortTime(value?: string | null) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return value
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
 }
 
 function maskKey(key?: string | null) {
@@ -551,12 +565,68 @@ onMounted(load)
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
 }
-.ml-6 {
-  margin-left: 6px;
+.status-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.count-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--color-tint);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.limit-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.action-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  gap: 2px;
+}
+.action-cell :deep(.el-button + .el-button) {
+  margin-left: 8px;
 }
 .sep {
   margin: 0 4px;
   color: var(--color-border);
+}
+:deep(.el-table th.el-table__cell) {
+  background: #f8fbff;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  height: 44px;
+}
+:deep(.el-table td.el-table__cell) {
+  height: 56px;
+  vertical-align: middle;
+}
+:deep(.el-table .cell) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+:deep(.el-table th.el-table__cell.is-center .cell),
+:deep(.el-table td.el-table__cell.is-center .cell) {
+  justify-content: center;
+}
+:deep(.el-table th.el-table__cell.is-right .cell),
+:deep(.el-table td.el-table__cell.is-right .cell) {
+  justify-content: flex-end;
 }
 .muted {
   color: var(--color-text-secondary);

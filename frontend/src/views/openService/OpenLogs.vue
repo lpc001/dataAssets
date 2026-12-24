@@ -59,7 +59,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="调用时间" width="165">
+        <el-table-column label="调用时间" width="160" align="center">
           <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
         </el-table-column>
         <el-table-column label="调用方" min-width="160">
@@ -82,19 +82,21 @@
             <div v-if="row.indicator_code" class="muted">{{ row.indicator_code }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="结果" width="150">
+        <el-table-column label="结果" width="170" align="center">
           <template #default="{ row }">
-            <el-tag :type="statusType(row)" effect="plain">{{ row.status_code }}</el-tag>
-            <span v-if="row.error_code" class="error-code">{{ errorLabel(row.error_code) }}</span>
+            <div class="result-cell">
+              <el-tag :type="statusType(row)" effect="plain">{{ row.status_code }}</el-tag>
+              <span v-if="row.error_code" class="error-code">{{ errorLabel(row.error_code) }}</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="耗时" width="90" align="right">
+        <el-table-column label="耗时" width="90" align="center">
           <template #default="{ row }">{{ row.duration_ms }} ms</template>
         </el-table-column>
-        <el-table-column label="返回行数" width="90" align="right">
+        <el-table-column label="返回行数" width="90" align="center">
           <template #default="{ row }">{{ row.response_rows ?? '—' }}</template>
         </el-table-column>
-        <el-table-column label="Request ID" width="140">
+        <el-table-column label="Request ID" width="140" align="center">
           <template #default="{ row }">
             <code class="trace-id">{{ row.request_id.slice(0, 12) }}…</code>
           </template>
@@ -266,10 +268,41 @@ onMounted(async () => {
   font-size: 12px;
   color: var(--color-text-secondary);
 }
+.result-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  line-height: 1.3;
+}
 .error-code {
-  margin-left: 6px;
   font-size: 11px;
   color: #b45309;
+  white-space: nowrap;
+}
+:deep(.el-table th.el-table__cell) {
+  background: #f8fbff;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  height: 44px;
+}
+:deep(.el-table td.el-table__cell) {
+  height: 56px;
+  vertical-align: middle;
+}
+:deep(.el-table .cell) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+:deep(.el-table th.el-table__cell.is-center .cell),
+:deep(.el-table td.el-table__cell.is-center .cell) {
+  justify-content: center;
+}
+:deep(.el-table th.el-table__cell.is-right .cell),
+:deep(.el-table td.el-table__cell.is-right .cell) {
+  justify-content: flex-end;
 }
 .muted {
   color: var(--color-text-secondary);

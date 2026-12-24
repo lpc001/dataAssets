@@ -540,6 +540,16 @@ onMounted(reload)
   font-size: 12px;
   color: var(--color-text-secondary);
 }
+:deep(.el-table th.el-table__cell) {
+  background: #f8fbff;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  height: 44px;
+}
+:deep(.el-table td.el-table__cell) {
+  height: 48px;
+  vertical-align: middle;
+}
 .preview-meta {
   margin: 4px 0 10px;
   color: var(--color-text-secondary);
