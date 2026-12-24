@@ -120,6 +120,12 @@ const router = createRouter({
           meta: { title: '编辑主题数据集', group: '数据资产', anyPerm: ['ast:dataset'] },
         },
         {
+          path: 'open-api-docs',
+          name: 'open-api-docs',
+          component: () => import('@/views/openService/OpenApiDocs.vue'),
+          meta: { title: '接口文档', group: '对外服务', anyPerm: ['ast:dataset'] },
+        },
+        {
           path: 'open-clients',
           name: 'open-clients',
           component: () => import('@/views/openService/OpenClients.vue'),

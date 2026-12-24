@@ -7,6 +7,7 @@
       </div>
       <div class="page-actions">
         <el-tag type="success" effect="plain">只读</el-tag>
+        <el-button @click="$router.push('/open-api-docs')">接口文档</el-button>
         <el-button :loading="loading" @click="reload">刷新</el-button>
       </div>
     </div>
@@ -52,7 +53,7 @@
       </div>
 
       <div class="card panel">
-        <div class="panel-title">接口清单</div>
+        <div class="panel-title">接口清单<span class="panel-count">{{ config?.endpoints?.length || 0 }} 个</span></div>
         <div v-for="ep in config?.endpoints || []" :key="ep.method + ep.path" class="endpoint-row">
           <el-tag size="small" :type="ep.method === 'GET' ? 'info' : 'warning'" effect="plain">
             {{ ep.method }}
@@ -458,6 +459,15 @@ onMounted(reload)
   font-weight: 600;
   margin-bottom: 12px;
   color: var(--color-text);
+}
+.panel-count {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--color-tint);
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 500;
 }
 .panel-header .panel-title {
   margin-bottom: 12px;

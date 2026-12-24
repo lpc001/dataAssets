@@ -132,6 +132,7 @@ const allMenus: MenuItem[] = [
   { path: '/domains', title: '数据域', icon: '域', group: '数据资产', anyPerm: ['ast:catalog'] },
   { path: '/indicators', title: '指标中心', icon: '指', group: '数据资产', anyPerm: ['ast:indicator'] },
   { path: '/datasets', title: '主题数据集', icon: '集', group: '数据资产', anyPerm: ['ast:dataset'] },
+  { path: '/open-api-docs', title: '接口文档', icon: '档', group: '对外服务', anyPerm: ['ast:dataset'] },
   { path: '/open-clients', title: '调用方与授权', icon: '方', group: '对外服务', anyPerm: ['ast:dataset'] },
   { path: '/open-monitor', title: '调用监控', icon: '监', group: '对外服务', anyPerm: ['ast:dataset'] },
   { path: '/open-logs', title: '调用日志', icon: '志', group: '对外服务', anyPerm: ['ast:dataset'] },

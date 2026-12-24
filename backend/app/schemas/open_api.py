@@ -99,6 +99,55 @@ class OpenApiConfigOut(BaseModel):
     endpoints: list[OpenApiEndpointOut] = Field(default_factory=list)
 
 
+class OpenApiFieldDoc(BaseModel):
+    name: str
+    type: str
+    description: str
+
+
+class OpenApiParamDoc(BaseModel):
+    name: str
+    location: str
+    required: bool = False
+    type: str
+    description: str
+    example: str | None = None
+
+
+class OpenApiErrorDoc(BaseModel):
+    status: int
+    code: str
+    description: str
+
+
+class OpenApiEndpointDoc(BaseModel):
+    id: str
+    method: str
+    path: str
+    title: str
+    description: str
+    response_type: str
+    auth_required: bool = True
+    headers: list[OpenApiParamDoc] = Field(default_factory=list)
+    path_params: list[OpenApiParamDoc] = Field(default_factory=list)
+    query_params: list[OpenApiParamDoc] = Field(default_factory=list)
+    body_fields: list[OpenApiParamDoc] = Field(default_factory=list)
+    request_example: str | None = None
+    response_fields: list[OpenApiFieldDoc] = Field(default_factory=list)
+    response_example: str | None = None
+    error_codes: list[OpenApiErrorDoc] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class OpenApiCatalogOut(BaseModel):
+    base_url: str
+    auth_header: str
+    token_configured: bool
+    endpoint_count: int
+    endpoints: list[OpenApiEndpointDoc] = Field(default_factory=list)
+    generated_at: datetime
+
+
 class OpenPreviewFieldsOut(BaseModel):
     dataset_code: str
     indicator_code: str

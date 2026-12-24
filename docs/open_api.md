@@ -36,6 +36,7 @@
 - `GET /api/v1/open-monitor/summary`：今日调用量、成功率、耗时、限流/并发/降级统计
 - `GET /api/v1/open-monitor/clients`：调用方今日调用情况
 - `GET /api/v1/open-monitor/timeline`：近 N 小时调用趋势
+- `GET /api/v1/open-api/catalog`：完整接口文档目录，返回接口数量、每个接口的请求 Headers、路径/查询/请求体参数、返回字段、请求/返回示例和错误码；前端“对外服务 → 接口文档”页面消费该接口。
 
 ## 接口
 

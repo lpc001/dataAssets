@@ -19,6 +19,7 @@ from app.models.resource_column import ResourceColumn
 from app.models.resource_table import ResourceTable
 from app.models.user import User
 from app.schemas.open_api import (
+    OpenApiCatalogOut,
     OpenApiConfigOut,
     OpenApiEndpointOut,
     OpenAssetOut,
@@ -32,6 +33,7 @@ from app.schemas.open_api import (
     OpenPreviewOut,
 )
 from app.services.indicator_preview import aggregate_preview
+from app.services.open_api_docs import build_open_api_docs
 from app.services.open_governance import (
     acquire_concurrency,
     check_rate_limit,
@@ -168,6 +170,25 @@ def get_open_api_config(
                 description="按维度预览指标聚合结果",
             ),
         ],
+    )
+
+
+@admin_router.get("/catalog", response_model=OpenApiCatalogOut)
+def get_open_api_catalog(
+    request: Request,
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_perm("ast:dataset")),
+) -> OpenApiCatalogOut:
+    base_url = str(request.base_url).rstrip("/") + "/open-api"
+    builtin = ensure_builtin_client(db)
+    docs = build_open_api_docs()
+    return OpenApiCatalogOut(
+        base_url=base_url,
+        auth_header="X-API-Key",
+        token_configured=bool(builtin),
+        endpoint_count=len(docs),
+        endpoints=docs,
+        generated_at=datetime.now(),
     )
 
 
